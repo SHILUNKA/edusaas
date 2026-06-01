@@ -391,3 +391,14 @@ pub async fn resolve_fault_report_handler(
 
     Ok(StatusCode::OK)
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, put};
+    axum::Router::new()
+        .route("/api/v1/base/equipment", get(get_base_equipment_handler).post(create_equipment_handler))
+        .route("/api/v1/base/equipment/:id/status", put(update_equipment_status_handler))
+        .route("/api/v1/base/equipment/fault-reports", get(get_fault_reports_handler).post(create_fault_report_handler))
+        .route("/api/v1/base/equipment/fault-reports/:id/resolve", put(resolve_fault_report_handler))
+        .route("/api/v1/hq/equipment", get(get_hq_equipment_handler))
+        .route("/api/v1/hq/equipment/stats", get(get_equipment_stats_handler))
+}

@@ -97,3 +97,9 @@ pub async fn create_material_handler(
 
     Ok(Json(new_material))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route("/api/v1/materials", post(create_material_handler).get(get_materials_handler))
+}

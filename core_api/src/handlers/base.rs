@@ -168,3 +168,10 @@ pub async fn update_hq_base_handler(
 
     Ok(Json(updated_base))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, put};
+    axum::Router::new()
+        .route("/api/v1/bases", get(get_hq_bases_handler).post(create_hq_base_handler))
+        .route("/api/v1/bases/:id", put(update_hq_base_handler))
+}

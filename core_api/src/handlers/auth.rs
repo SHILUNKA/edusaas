@@ -184,3 +184,10 @@ pub async fn login_handler(
 
     Ok(Json(AuthResponse { token }))
 }
+
+pub fn public_routes() -> axum::Router<AppState> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route("/api/v1/auth/register", post(register_handler))
+        .route("/api/v1/auth/login", post(login_handler))
+}

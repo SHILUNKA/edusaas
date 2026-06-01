@@ -77,3 +77,9 @@ pub async fn upload_file_handler(
     // 如果没传 file 字段
     Err(StatusCode::BAD_REQUEST)
 }
+
+pub fn routes() -> axum::Router<super::AppState> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route("/api/v1/upload", post(upload_file_handler))
+}

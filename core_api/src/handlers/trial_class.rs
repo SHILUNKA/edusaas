@@ -511,3 +511,11 @@ pub async fn add_trial_class_feedback_handler(
 
     Ok(StatusCode::OK)
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route("/api/v1/base/trial-classes", get(get_trial_classes_handler).post(create_trial_class_handler))
+        .route("/api/v1/base/trial-classes/:id", get(get_trial_class_handler).put(update_trial_class_handler))
+        .route("/api/v1/base/trial-classes/:id/feedback", post(add_trial_class_feedback_handler))
+}

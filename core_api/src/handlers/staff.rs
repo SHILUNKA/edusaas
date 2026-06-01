@@ -280,3 +280,12 @@ pub async fn get_activity_rankings_handler(
 
     Ok(Json(result))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/v1/hq/staff/risk-stats", get(get_staff_risk_stats_handler))
+        .route("/api/v1/hq/staff/key-personnel", get(get_key_personnel_handler))
+        .route("/api/v1/hq/staff/rankings/purchase", get(get_purchase_rankings_handler))
+        .route("/api/v1/hq/staff/rankings/activity", get(get_activity_rankings_handler))
+}

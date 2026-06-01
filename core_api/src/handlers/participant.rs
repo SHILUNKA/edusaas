@@ -264,3 +264,11 @@ pub async fn get_base_participants_handler(
 
     Ok(Json(participants))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route("/api/v1/participants", post(create_participant_handler).get(get_participants_handler))
+        .route("/api/v1/customers/:id/participants", get(get_participants_for_customer_handler))
+        .route("/api/v1/base/participants", get(get_base_participants_handler))
+}

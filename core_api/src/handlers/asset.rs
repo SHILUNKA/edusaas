@@ -251,3 +251,12 @@ pub async fn create_asset_type_handler(
 
     Ok(Json(new_asset_type))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post, put, delete};
+    axum::Router::new()
+        .route("/api/v1/asset-types", post(create_asset_type_handler).get(get_asset_types_handler))
+        .route("/api/v1/hq/assets", get(get_all_assets_handler).post(create_asset_handler))
+        .route("/api/v1/hq/assets/:id", delete(delete_asset_handler))
+        .route("/api/v1/hq/assets/:id/transfer", put(transfer_asset_handler))
+}

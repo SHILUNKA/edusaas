@@ -272,3 +272,16 @@ struct CustomerRow {
     wechat_openid: String,
     hq_id: Option<Uuid>,
 }
+
+pub fn public_routes() -> axum::Router<AppState> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route("/api/v1/auth/wechat-login", post(wechat_login_handler))
+        .route("/api/v1/base/generate-miniprogram-code", post(generate_miniprogram_code_handler))
+}
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route("/api/v1/customer/bind-phone", post(bind_phone_handler))
+}

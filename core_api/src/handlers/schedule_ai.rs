@@ -231,3 +231,13 @@ pub async fn trigger_auto_schedule_handler(
         "message": format!("AI 成功生成了 {} 节排课", count)
     })))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post, put, delete};
+    axum::Router::new()
+        .route("/api/v1/base/schedule/auto-generate", post(trigger_auto_schedule_handler))
+        .route("/api/v1/teachers/:id/config", get(get_teacher_config_handler))
+        .route("/api/v1/teachers/:id/skills", put(update_teacher_skills_handler))
+        .route("/api/v1/teachers/:id/availability", post(add_teacher_availability_handler))
+        .route("/api/v1/teachers/availability/:id", delete(delete_teacher_availability_handler))
+}

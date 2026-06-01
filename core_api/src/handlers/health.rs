@@ -45,3 +45,10 @@ pub async fn ai_health_handler(
         }
     }
 }
+
+pub fn public_routes() -> axum::Router<AppState> {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/health/db", get(db_health_handler))
+        .route("/health/ai", get(ai_health_handler))
+}

@@ -351,3 +351,10 @@ fn categorize_reason(reason: &str) -> String {
         "other".to_string()
     }
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/v1/customer/honor", get(get_customer_honor_handler))
+        .route("/api/v1/customer/points-history", get(get_points_history_handler))
+}

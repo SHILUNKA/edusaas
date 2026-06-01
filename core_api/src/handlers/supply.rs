@@ -622,3 +622,20 @@ pub async fn restock_inventory_handler(
 
     Ok(Json(serde_json::json!({ "success": true })))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post, put};
+    axum::Router::new()
+        .route("/api/v1/supply/products", get(get_hq_products_handler).post(create_product_handler))
+        .route("/api/v1/supply/products/:id", put(update_product_handler))
+        .route("/api/v1/supply/orders", post(create_supply_order_handler).get(get_base_supply_orders_handler))
+        .route("/api/v1/supply/orders/:id/payment", post(upload_payment_proof_handler))
+        .route("/api/v1/supply/orders/:id/receive", put(receive_supply_order_handler))
+        .route("/api/v1/base/inventory", get(get_base_inventory_handler))
+        .route("/api/v1/base/inventory/:id/consume", post(consume_inventory_handler))
+        .route("/api/v1/base/inventory/logs", get(get_inventory_logs_handler))
+        .route("/api/v1/base/inventory/:id/restock", post(restock_inventory_handler))
+        .route("/api/v1/hq/supply/orders", get(get_all_supply_orders_handler))
+        .route("/api/v1/hq/supply/orders/:id/confirm", put(confirm_supply_payment_handler))
+        .route("/api/v1/hq/supply/orders/:id/ship", put(ship_supply_order_handler))
+}

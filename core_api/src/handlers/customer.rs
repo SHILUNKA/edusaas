@@ -447,3 +447,14 @@ pub async fn get_customer_participant_report_handler(
         points_trend,
     }))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route("/api/v1/customers", post(create_customer_handler).get(get_customers_handler))
+        .route("/api/v1/customer/profile", get(get_customer_profile_handler))
+        .route("/api/v1/customer/orders", get(get_customer_orders_handler))
+        .route("/api/v1/customer/membership-tiers", get(get_customer_membership_tiers_handler))
+        .route("/api/v1/customer/notices", get(get_customer_notices_handler))
+        .route("/api/v1/customer/report", get(get_customer_participant_report_handler))
+}

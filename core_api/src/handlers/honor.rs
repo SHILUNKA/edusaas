@@ -135,3 +135,10 @@ pub async fn update_honor_rank(
 
     Ok(Json(updated_rank))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{post, put};
+    axum::Router::new()
+        .route("/api/v1/honor-ranks", post(create_honor_rank).get(get_honor_ranks))
+        .route("/api/v1/honor-ranks/:id", put(update_honor_rank))
+}

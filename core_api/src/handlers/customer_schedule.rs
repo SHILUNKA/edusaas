@@ -233,3 +233,10 @@ struct MembershipBalanceRaw {
     expiry_date: Option<DateTime<Utc>>,
     is_active: bool,
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/v1/customer/schedule", get(get_customer_schedule_handler))
+        .route("/api/v1/customer/course-balance", get(get_course_balance_handler))
+}

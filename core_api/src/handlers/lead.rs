@@ -429,3 +429,11 @@ pub async fn add_follow_up_handler(
 
     Ok(StatusCode::CREATED)
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route("/api/v1/base/leads", get(get_leads_handler).post(create_lead_handler))
+        .route("/api/v1/base/leads/:id", get(get_lead_detail_handler).put(update_lead_handler))
+        .route("/api/v1/base/leads/:id/follow-up", post(add_follow_up_handler))
+}

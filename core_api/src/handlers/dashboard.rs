@@ -930,3 +930,9 @@ async fn get_todo_list_metric(state: &AppState, base_id: uuid::Uuid) -> Result<V
 
     Ok(todos)
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/v1/base/dashboard/overview", get(get_dashboard_overview_handler))
+}

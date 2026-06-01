@@ -263,3 +263,10 @@ pub async fn delete_class_handler(
 
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{post, patch};
+    axum::Router::new()
+        .route("/api/v1/base/classes", post(create_base_class_handler).get(get_base_classes_handler))
+        .route("/api/v1/base/classes/:id", patch(update_class_handler).delete(delete_class_handler))
+}

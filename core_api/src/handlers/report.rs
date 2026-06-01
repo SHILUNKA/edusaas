@@ -214,3 +214,11 @@ pub async fn get_funnel_data_handler(
         order_rate,
     }))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/v1/hq/reports/top-products", get(get_top_products_handler))
+        .route("/api/v1/hq/reports/order-trend", get(get_order_trend_handler))
+        .route("/api/v1/hq/reports/funnel", get(get_funnel_data_handler))
+}

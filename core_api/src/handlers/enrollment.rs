@@ -215,3 +215,12 @@ pub async fn delete_enrollment_handler(
         .bind(enrollment_id).bind(hq_id).execute(&state.db_pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post, patch, delete};
+    axum::Router::new()
+        .route("/api/v1/enrollments", post(create_enrollment_handler))
+        .route("/api/v1/classes/:id/enrollments", get(get_enrollments_for_class_handler))
+        .route("/api/v1/enrollments/:id/complete", patch(complete_enrollment_handler))
+        .route("/api/v1/enrollments/:id", delete(delete_enrollment_handler))
+}

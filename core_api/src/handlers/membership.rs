@@ -151,3 +151,13 @@ pub async fn toggle_tier_status_handler(
     )
     .await
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post, patch};
+    axum::Router::new()
+        .route("/api/v1/membership-tiers", post(create_membership_tier_handler).get(get_membership_tiers_handler))
+        .route("/api/v1/customer-memberships", post(assign_membership_handler))
+        .route("/api/v1/customers/:id/memberships", get(get_customer_memberships_handler))
+        .route("/api/v1/base/customer-memberships", get(get_base_memberships_handler))
+        .route("/api/v1/membership-tiers/:id/status", patch(toggle_tier_status_handler))
+}

@@ -155,3 +155,10 @@ pub async fn get_teacher_dashboard_handler(
         upcoming_classes,
     }))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/v1/base/teachers", get(get_base_teachers_handler))
+        .route("/api/v1/teacher/dashboard", get(get_teacher_dashboard_handler))
+}

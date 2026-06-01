@@ -115,3 +115,12 @@ pub async fn delete_room_handler(
     if res.rows_affected() == 0 { return Err(StatusCode::NOT_FOUND); }
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, put};
+    axum::Router::new()
+        .route("/api/v1/rooms", get(get_rooms_handler).post(create_room_handler))
+        .route("/api/v1/rooms/:id", put(update_room_handler).delete(delete_room_handler))
+        .route("/api/v1/hq/rooms", get(get_rooms_handler).post(create_room_handler))
+        .route("/api/v1/base/rooms", get(get_rooms_handler))
+}

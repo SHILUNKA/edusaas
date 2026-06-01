@@ -289,3 +289,18 @@ pub async fn activate_batch_handler(
         "activated_count": rows_affected
     })))
 }
+
+pub fn public_routes() -> axum::Router<AppState> {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/v1/verify/:code", get(verify_qrcode_handler))
+}
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route("/api/v1/hq/qrcodes/generate", post(generate_qrcodes_handler))
+        .route("/api/v1/admin/qrcodes/:batch_id/export", get(export_batch_csv_handler))
+        .route("/api/v1/admin/qrcodes/batches", get(list_batches_handler))
+        .route("/api/v1/admin/qrcodes/:batch_id/activate", post(activate_batch_handler))
+}

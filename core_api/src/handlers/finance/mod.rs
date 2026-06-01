@@ -850,3 +850,26 @@ async fn fulfill_order(
 // ==========================================
 mod wechat_pay;
 pub use wechat_pay::*;
+
+pub fn public_routes() -> axum::Router<super::AppState> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route("/api/v1/payment/notify", post(wechat_payment_notify_handler))
+}
+
+pub fn routes() -> axum::Router<super::AppState> {
+    use axum::routing::{get, post, put};
+    axum::Router::new()
+        .route("/api/v1/finance/payments/verify", post(verify_payment_handler))
+        .route("/api/v1/finance/orders", post(create_income_order_handler).get(get_income_orders_handler))
+        .route("/api/v1/finance/orders/:id", put(update_income_order_handler))
+        .route("/api/v1/finance/orders/:id/cancel", put(cancel_income_order_handler))
+        .route("/api/v1/finance/expenses", post(create_expense_handler).get(get_expenses_handler))
+        .route("/api/v1/finance/orders/:id/items", get(get_order_items_handler))
+        .route("/api/v1/finance/orders/:id/invoice", put(update_invoice_status_handler))
+        .route("/api/v1/finance/payments", get(get_payment_records_handler).post(submit_payment_proof_handler))
+        .route("/api/v1/finance/payments/:id/verify", put(verify_payment_handler))
+        .route("/api/v1/base/finance/dashboard_data", get(get_base_finance_dashboard_handler))
+        .route("/api/v1/hq/finance/dashboard", get(get_hq_finance_dashboard_handler))
+        .route("/api/v1/finance/prepay", post(create_prepay_handler))
+}

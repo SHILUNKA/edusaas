@@ -586,3 +586,17 @@ pub async fn get_base_content_packages_handler(
 
     Ok(Json(packages))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post, put};
+    axum::Router::new()
+        .route("/api/v1/hq/participants/stats", get(get_hq_participant_stats))
+        .route("/api/v1/hq/participants", get(get_all_hq_participants))
+        .route("/api/v1/hq/dashboard/stats", get(get_hq_dashboard_stats_handler))
+        .route("/api/v1/hq/dashboard/analytics", get(get_hq_dashboard_analytics_handler))
+        .route("/api/v1/hq/dashboard/pending-staff", get(get_hq_dashboard_pending_staff_handler))
+        .route("/api/v1/hq/bases/:id/license", put(update_base_license_tier_handler))
+        .route("/api/v1/hq/content-packages", get(list_content_packages_handler).post(create_content_package_handler))
+        .route("/api/v1/hq/content-access", post(grant_content_access_handler))
+        .route("/api/v1/base/content-packages", get(get_base_content_packages_handler))
+}

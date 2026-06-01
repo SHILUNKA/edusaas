@@ -335,3 +335,10 @@ pub async fn update_user_handler(
 
     Ok(Json(serde_json::json!({ "success": true })))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, put};
+    axum::Router::new()
+        .route("/api/v1/hq/users", get(get_hq_users).post(create_hq_user))
+        .route("/api/v1/hq/users/:id", put(update_user_handler))
+}

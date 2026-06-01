@@ -104,3 +104,10 @@ pub async fn get_base_stock_handler(
 
     Ok(Json(stocks))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/v1/base/stock/alerts", get(get_stock_alerts_handler))
+        .route("/api/v1/base/stock", get(get_base_stock_handler))
+}

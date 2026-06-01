@@ -106,3 +106,11 @@ pub async fn toggle_course_status_handler(
     if !claims.roles.contains(&"role.hq.admin".to_string()) { return Err(StatusCode::FORBIDDEN); }
     toggle_status_common(&state.db_pool, "courses", id, claims.hq_id, payload.is_active).await
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{post, put, patch};
+    axum::Router::new()
+        .route("/api/v1/courses", post(create_course_handler).get(get_courses_handler))
+        .route("/api/v1/courses/:id", put(update_course_handler))
+        .route("/api/v1/courses/:id/status", patch(toggle_course_status_handler))
+}

@@ -665,3 +665,15 @@ pub async fn create_notice_handler(
 
     Ok(Json(serde_json::json!({ "success": true })))
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route("/api/v1/base/workspace/overview", get(get_workspace_overview_handler))
+        .route("/api/v1/base/approval/list", get(get_approval_list_handler))
+        .route("/api/v1/base/approval/action", post(handle_approval_action_handler))
+        .route("/api/v1/base/finance/summary", get(get_finance_summary_handler))
+        .route("/api/v1/base/staff/list", get(get_base_staff_list_handler))
+        .route("/api/v1/base/report/stats", get(get_report_stats_handler))
+        .route("/api/v1/base/notice/create", post(create_notice_handler))
+}

@@ -260,3 +260,11 @@ pub async fn update_procurement_status(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(StatusCode::OK)
 }
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post, put};
+    axum::Router::new()
+        .route("/api/v1/procurements", post(create_procurement_order).get(get_procurement_orders))
+        .route("/api/v1/procurements/:id/items", get(get_procurement_details))
+        .route("/api/v1/procurements/:id/status", put(update_procurement_status))
+}

@@ -12,6 +12,41 @@ use jsonwebtoken::{decode, DecodingKey, Validation};
 use uuid::Uuid;
 use crate::models::Claims;
 
+/// 受保护路由所需的角色族（端到端隔离层）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AccessTier {
+    /// 仅 C 端家长/学员（CONSUMER）。
+    Consumer,
+    /// 仅总部角色（role.hq.*）。
+    Hq,
+    /// B 端业务资源：总部或基地角色均可（role.hq.* / role.base.* / role.teacher）。
+    Business,
+}
+
+/// 集中声明每条受保护路由的角色族要求（fail-closed：默认归入最严格的 B 端业务层，
+/// 绝不放行匿名/越权）。新增路由时在此处显式归类，即可获得一致的端到端鉴权。
+///
+/// 公共路由（登录/注册/健康检查/支付回调/扫码核验）不经过本中间件，单独在 public_routes。
+fn access_tier(path: &str) -> AccessTier {
+    // C 端：家长/学员专属。
+    if path.starts_with("/api/v1/customer/") {
+        return AccessTier::Consumer;
+    }
+    // 总部专属：/hq/* 前缀，加上若干明确属总部/平台管理、无 /hq/ 前缀的历史路由。
+    //   - /api/v1/admin/*    防伪二维码批次等平台管理
+    //   - /api/v1/asset-types 总部统一定义的资产类型
+    if path.starts_with("/api/v1/hq/")
+        || path.starts_with("/api/v1/admin/")
+        || path.starts_with("/api/v1/asset-types")
+    {
+        return AccessTier::Hq;
+    }
+    // 其余所有受保护路由（/base/* 及 /customers /courses /finance/* /supply/*
+    // /enrollments /procurements /honor-ranks /materials /rooms /teachers/* /upload
+    // /bases ...）均为 B 端业务资源，CONSUMER token 一概拒绝。
+    AccessTier::Business
+}
+
 pub async fn auth_middleware(
     mut req: Request,
     next: Next,
@@ -72,15 +107,12 @@ pub async fn auth_middleware(
         .claims
     };
 
-    // 3.5 粗粒度 RBAC 门禁（fail-closed）：按角色族做端到端隔离，集中堵住跨端越权。
-    //     - /api/v1/customer/* 仅 C 端 CONSUMER
-    //     - /api/v1/hq/*       仅 HQ 角色
-    //     - 其余所有受保护路由（含 /base/* 以及 /customers /courses /finance/* /supply/*
-    //       /enrollments /procurements /honor-ranks /asset-types /materials /rooms
-    //       /teachers/* /upload /admin/qrcodes/* /bases ...）一律视为 B 端（总部/基地）资源，
-    //       CONSUMER token 一概拒绝 —— 从中间件层根除"裸奔端点被 C 端 token 越权读取"。
-    //     (细粒度的"具体哪个 HQ/Base 角色 + hq_id/base_id 过滤"仍由各 handler 校验；此处只做端到端隔离。)
+    // 3.5 集中式声明式 RBAC 门禁（fail-closed）：按角色族做端到端隔离，集中堵住跨端越权。
+    //     所有路由的"角色族要求"都在 access_tier() 这一处声明，便于审计与扩展；
+    //     细粒度的"具体哪个 HQ/Base 角色 + hq_id/base_id 过滤"仍由各 handler 校验（纵深防御）。
     let path = req.uri().path();
+    let tier = access_tier(path);
+
     let has_hq = claims.roles.iter().any(|r| r.starts_with("role.hq."));
     let has_base = claims
         .roles
@@ -88,16 +120,17 @@ pub async fn auth_middleware(
         .any(|r| r.starts_with("role.base.") || r == "role.teacher");
     let has_consumer = claims.roles.iter().any(|r| r == "CONSUMER");
 
-    let allowed = if path.starts_with("/api/v1/customer/") {
-        has_consumer
-    } else if path.starts_with("/api/v1/hq/") {
-        has_hq
-    } else {
-        has_base || has_hq
+    let allowed = match tier {
+        AccessTier::Consumer => has_consumer,
+        AccessTier::Hq => has_hq,
+        AccessTier::Business => has_base || has_hq,
     };
 
     if !allowed {
-        tracing::warn!("RBAC blocked: roles={:?} path={}", claims.roles, path);
+        tracing::warn!(
+            "RBAC blocked: tier={:?} roles={:?} path={}",
+            tier, claims.roles, path
+        );
         return Err(StatusCode::FORBIDDEN);
     }
 

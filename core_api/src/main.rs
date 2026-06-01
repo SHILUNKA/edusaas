@@ -71,6 +71,16 @@ use handlers::{
     get_customer_participant_report_handler,
     // C端认证handlers
     wechat_login_handler, bind_phone_handler, generate_miniprogram_code_handler,
+    // Track A: WeChat Pay
+    create_prepay_handler, wechat_payment_notify_handler,
+    // Track B: License Tier & Content Center
+    update_base_license_tier_handler, list_content_packages_handler,
+    create_content_package_handler, grant_content_access_handler,
+    get_base_content_packages_handler,
+    // Track C: Equipment Management
+    get_base_equipment_handler, get_hq_equipment_handler, get_equipment_stats_handler,
+    create_equipment_handler, update_equipment_status_handler,
+    create_fault_report_handler, get_fault_reports_handler, resolve_fault_report_handler,
 };
 
 
@@ -127,9 +137,11 @@ async fn main() {
         .route("/health/ai", get(ai_health_handler))
         .route("/api/v1/auth/register", post(register_handler))
         .route("/api/v1/auth/login", post(login_handler))
-        .route("/api/v1/auth/wechat-login", post(wechat_login_handler))  // C端微信登录
+        .route("/api/v1/auth/wechat-login", post(wechat_login_handler))
         .route("/api/v1/base/generate-miniprogram-code", post(generate_miniprogram_code_handler))
-        .route("/api/v1/verify/:code", get(verify_qrcode_handler));
+        .route("/api/v1/verify/:code", get(verify_qrcode_handler))
+        // Track A: WeChat Pay callback (public - no auth)
+        .route("/api/v1/payment/notify", post(wechat_payment_notify_handler));
 
     let protected_routes = Router::new()
         .route("/api/v1/bases", get(get_hq_bases_handler).post(create_hq_base_handler))
@@ -262,6 +274,23 @@ async fn main() {
         .route("/api/v1/customer/notices", get(get_customer_notices_handler))
         .route("/api/v1/customer/report", get(get_customer_participant_report_handler))
         
+        // Track A: WeChat Pay (protected - create prepay)
+        .route("/api/v1/finance/prepay", post(create_prepay_handler))
+
+        // Track B: License Tier & Content Center
+        .route("/api/v1/hq/bases/:id/license", axum::routing::put(update_base_license_tier_handler))
+        .route("/api/v1/hq/content-packages", get(list_content_packages_handler).post(create_content_package_handler))
+        .route("/api/v1/hq/content-access", post(grant_content_access_handler))
+        .route("/api/v1/base/content-packages", get(get_base_content_packages_handler))
+
+        // Track C: Equipment Management
+        .route("/api/v1/base/equipment", get(get_base_equipment_handler).post(create_equipment_handler))
+        .route("/api/v1/base/equipment/:id/status", axum::routing::put(update_equipment_status_handler))
+        .route("/api/v1/base/equipment/fault-reports", get(get_fault_reports_handler).post(create_fault_report_handler))
+        .route("/api/v1/base/equipment/fault-reports/:id/resolve", axum::routing::put(resolve_fault_report_handler))
+        .route("/api/v1/hq/equipment", get(get_hq_equipment_handler))
+        .route("/api/v1/hq/equipment/stats", get(get_equipment_stats_handler))
+
         .route("/api/v1/hq/qrcodes/generate", post(generate_qrcodes_handler))
 
         .route("/api/v1/admin/qrcodes/:batch_id/export", get(export_batch_csv_handler))

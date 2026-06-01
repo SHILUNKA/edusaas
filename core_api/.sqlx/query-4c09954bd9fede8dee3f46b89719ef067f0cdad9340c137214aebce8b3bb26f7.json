@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) FROM customers WHERE base_id = $1 AND created_at >= date_trunc('month', CURRENT_DATE)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4c09954bd9fede8dee3f46b89719ef067f0cdad9340c137214aebce8b3bb26f7"
+}

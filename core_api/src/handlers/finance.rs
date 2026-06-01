@@ -19,14 +19,15 @@ use crate::models::{
     BaseRankingItem,
     Claims,
     CreateExpensePayload,
-    // 导入请求结构体
     CreateOrderPayload,
+    CreatePrepayPayload,
     Expense,
     HqFinanceDashboardData,
     OrderItem,
     OrderType,
     PaymentQuery,
-    SubmitPaymentProofPayload, // ★ 修复：导入正确的结构体名
+    PrepayResponse,
+    SubmitPaymentProofPayload,
     UpdateInvoiceStatusPayload,
     UpdateOrderPayload,
 };
@@ -779,34 +780,433 @@ async fn fulfill_order(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
+    // Get hq_id for this order (needed for membership creation)
+    let hq_id_opt: Option<Uuid> = sqlx::query_scalar::<_, Uuid>(
+        "SELECT b.hq_id FROM orders o JOIN bases b ON o.base_id = b.id WHERE o.id = $1"
+    )
+    .bind(order_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .unwrap_or(None);
+
     // C. 根据业务类型分发逻辑
-    // ★★★ 修复 4: 这里使用 .type_ (String) 进行匹配
     match order.type_.as_str() {
-        // --- 场景 1: B2C 个人业务 (如: 购买课包) ---
+        // --- 场景 1: B2C 个人业务 ---
         "b2c" => {
-            if let Some(customer_id) = order.customer_id {
-                for item in items {
-                    if item.name.contains("课") {
-                        tracing::info!(">>> [交付-B2C] 给客户 {:?} 增加 {} 课时", customer_id, item.quantity);
-                        // TODO: 实际更新 customer_memberships 表
+            if let (Some(customer_id), Some(hq_id)) = (order.customer_id, hq_id_opt) {
+                for item in &items {
+                    let tier_result = sqlx::query!(
+                        r#"SELECT id, tier_type::TEXT as "tier_type!", duration_days, usage_count
+                           FROM membership_tiers WHERE name_key = $1 AND hq_id = $2 LIMIT 1"#,
+                        item.name,
+                        hq_id,
+                    )
+                    .fetch_optional(&mut **tx)
+                    .await;
+
+                    if let Ok(Some(tier)) = tier_result {
+                        let (expiry_date, remaining_uses): (Option<chrono::DateTime<Utc>>, Option<i32>) =
+                            if tier.tier_type == "time_based" {
+                                let days = tier.duration_days.unwrap_or(365);
+                                (Some(Utc::now() + chrono::Duration::days(days as i64)), None)
+                            } else {
+                                (None, tier.usage_count)
+                            };
+
+                        if let Err(e) = sqlx::query!(
+                            r#"INSERT INTO customer_memberships
+                               (customer_id, tier_id, hq_id, start_date, expiry_date, remaining_uses, is_active)
+                               VALUES ($1, $2, $3, NOW(), $4, $5, true)"#,
+                            customer_id, tier.id, hq_id, expiry_date, remaining_uses,
+                        )
+                        .execute(&mut **tx)
+                        .await
+                        {
+                            tracing::error!("Failed to create customer_membership: {}", e);
+                        } else {
+                            tracing::info!(">>> [交付-B2C] 创建会员记录: customer={:?}, tier={}", customer_id, tier.tier_type);
+                        }
                     }
                 }
             }
         },
 
-        // --- 场景 2: B2B/B2G 团单业务 (如: 购买教具/耗材) ---
+        // --- 场景 2: B2B/B2G 团单业务 ---
         "b2b" | "b2g" => {
             for item in items {
                 tracing::info!(">>> [交付-B2B] 扣减库存: 商品={}, 数量={}", item.name, item.quantity);
-                // TODO: 实际更新 materials 表
             }
         },
-        
+
         _ => {
             tracing::warn!(">>> 未知的订单类型，跳过交付逻辑: {}", order.type_);
         }
     }
 
     Ok(())
+}
+
+// ==========================================
+// Track A: WeChat Pay Integration
+// ==========================================
+
+// POST /api/v1/finance/prepay
+// Generate WeChat Pay prepayId for miniprogram payment
+pub async fn create_prepay_handler(
+    State(state): State<AppState>,
+    claims: Claims,
+    Json(payload): Json<CreatePrepayPayload>,
+) -> Result<Json<PrepayResponse>, StatusCode> {
+    use std::env;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let mch_id = env::var("WECHAT_MCH_ID").unwrap_or_default();
+    let app_id = env::var("WECHAT_APP_ID").unwrap_or_default();
+    let api_key = env::var("WECHAT_API_KEY").unwrap_or_default();
+    let notify_url = env::var("WECHAT_NOTIFY_URL")
+        .unwrap_or_else(|_| "https://api.example.com/api/v1/payment/notify".to_string());
+
+    if mch_id.is_empty() || app_id.is_empty() || api_key.is_empty() {
+        tracing::error!("WeChat Pay credentials not configured");
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    // Fetch order details
+    let order = sqlx::query!(
+        r#"SELECT order_no, total_amount_cents, customer_id FROM orders WHERE id = $1 AND hq_id = $2"#,
+        payload.order_id,
+        claims.hq_id,
+    )
+    .fetch_optional(&state.db_pool)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .ok_or(StatusCode::NOT_FOUND)?;
+
+    // Get customer openid
+    let openid: Option<String> = if let Some(customer_id) = order.customer_id {
+        sqlx::query_scalar!(
+            "SELECT wechat_openid FROM customers WHERE id = $1",
+            customer_id
+        )
+        .fetch_optional(&state.db_pool)
+        .await
+        .unwrap_or(None)
+        .flatten()
+    } else {
+        None
+    };
+
+    let openid = openid.ok_or_else(|| {
+        tracing::error!("Customer has no WeChat openid for order {}", payload.order_id);
+        StatusCode::BAD_REQUEST
+    })?;
+
+    let description = payload.description.unwrap_or_else(|| "课程支付".to_string());
+    let nonce_str = Uuid::new_v4().to_string().replace('-', "");
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        .to_string();
+
+    // Build WeChat Pay unified order request (V2 API)
+    let xml_body = format!(
+        r#"<xml>
+<appid>{app_id}</appid>
+<mch_id>{mch_id}</mch_id>
+<nonce_str>{nonce_str}</nonce_str>
+<body>{description}</body>
+<out_trade_no>{order_no}</out_trade_no>
+<total_fee>{total_fee}</total_fee>
+<spbill_create_ip>127.0.0.1</spbill_create_ip>
+<notify_url>{notify_url}</notify_url>
+<trade_type>JSAPI</trade_type>
+<openid>{openid}</openid>
+<sign>{sign}</sign>
+</xml>"#,
+        app_id = app_id,
+        mch_id = mch_id,
+        nonce_str = nonce_str,
+        description = description,
+        order_no = order.order_no,
+        total_fee = order.total_amount_cents,
+        notify_url = notify_url,
+        openid = openid,
+        sign = compute_hmac_sha256_sign(&[
+            ("appid", &app_id), ("body", &description),
+            ("mch_id", &mch_id), ("nonce_str", &nonce_str),
+            ("notify_url", &notify_url), ("openid", &openid),
+            ("out_trade_no", &order.order_no),
+            ("spbill_create_ip", "127.0.0.1"),
+            ("total_fee", &order.total_amount_cents.to_string()),
+            ("trade_type", "JSAPI"),
+        ], &api_key),
+    );
+
+    let response = state.http_client
+        .post("https://api.mch.weixin.qq.com/pay/unifiedorder")
+        .header("Content-Type", "application/xml")
+        .body(xml_body)
+        .send()
+        .await
+        .map_err(|e| {
+            tracing::error!("WeChat Pay API call failed: {}", e);
+            StatusCode::BAD_GATEWAY
+        })?;
+
+    let body = response.text().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+
+    let prepay_id = extract_xml_value(&body, "prepay_id").ok_or_else(|| {
+        tracing::error!("WeChat Pay: no prepay_id in response: {}", body);
+        StatusCode::BAD_GATEWAY
+    })?;
+
+    // Persist prepay_id to payment record
+    let _ = sqlx::query!(
+        r#"
+        INSERT INTO finance_payment_records (order_id, hq_id, base_id, amount_cents, channel, status, prepay_id, payer_name)
+        VALUES ($1, $2, $3, $4, 'wechat_pay', 'PENDING', $5, 'WeChat Pay')
+        ON CONFLICT DO NOTHING
+        "#,
+        payload.order_id,
+        claims.hq_id,
+        claims.base_id,
+        order.total_amount_cents,
+        prepay_id,
+    )
+    .execute(&state.db_pool)
+    .await;
+
+    // Build JSAPI payment signature for miniprogram
+    let package = format!("prepay_id={}", prepay_id);
+    let pay_sign = compute_hmac_sha256_sign(&[
+        ("appId", &app_id),
+        ("nonceStr", &nonce_str),
+        ("package", &package),
+        ("signType", "MD5"),
+        ("timeStamp", &timestamp),
+    ], &api_key);
+
+    Ok(Json(PrepayResponse {
+        prepay_id,
+        timestamp,
+        nonce_str,
+        package,
+        sign_type: "HMAC-SHA256".to_string(),
+        pay_sign,
+    }))
+}
+
+// POST /api/v1/payment/notify  (public route - WeChat callback)
+pub async fn wechat_payment_notify_handler(
+    State(state): State<AppState>,
+    body: String,
+) -> Result<String, StatusCode> {
+    const FAIL_XML: &str = "<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[failed]]></return_msg></xml>";
+    const OK_XML: &str = "<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>";
+
+    let api_key = std::env::var("WECHAT_API_KEY").unwrap_or_default();
+    if api_key.is_empty() {
+        tracing::error!("WeChat notify: WECHAT_API_KEY not configured");
+        return Ok(FAIL_XML.to_string());
+    }
+
+    // Parse ALL XML fields for signature verification
+    let fields = parse_xml_all_fields(&body);
+
+    let result_code = fields.get("result_code").map(|s| s.as_str()).unwrap_or("");
+    if result_code != "SUCCESS" {
+        tracing::warn!("WeChat notify: result_code={}", result_code);
+        return Ok(FAIL_XML.to_string());
+    }
+
+    // --- Security: Verify HMAC-SHA256 signature before any DB writes ---
+    let received_sign = fields.get("sign").cloned().unwrap_or_default();
+    if received_sign.is_empty() || !verify_wechat_notify_signature(&fields, &received_sign, &api_key) {
+        tracing::warn!("WeChat notify: signature verification failed");
+        return Ok(FAIL_XML.to_string());
+    }
+
+    let out_trade_no = fields.get("out_trade_no").cloned().unwrap_or_default();
+    let transaction_id = fields.get("transaction_id").cloned().unwrap_or_default();
+    let total_fee_str = fields.get("total_fee").cloned().unwrap_or_default();
+    let notified_fee: i32 = total_fee_str.parse().unwrap_or(0);
+
+    if out_trade_no.is_empty() {
+        tracing::warn!("WeChat notify: missing out_trade_no");
+        return Ok(FAIL_XML.to_string());
+    }
+
+    // --- Security: Validate total_fee matches the order's expected amount ---
+    let expected_cents: Option<i32> = sqlx::query_scalar(
+        "SELECT total_amount_cents - paid_amount_cents FROM orders WHERE order_no = $1"
+    )
+    .bind(&out_trade_no)
+    .fetch_optional(&state.db_pool)
+    .await
+    .unwrap_or(None);
+
+    match expected_cents {
+        None => {
+            tracing::warn!("WeChat notify: order not found: {}", out_trade_no);
+            return Ok(FAIL_XML.to_string());
+        }
+        Some(expected) if expected != notified_fee => {
+            tracing::warn!(
+                "WeChat notify: amount mismatch for {}: expected={}, got={}",
+                out_trade_no, expected, notified_fee
+            );
+            return Ok(FAIL_XML.to_string());
+        }
+        _ => {}
+    }
+
+    // Update payment record
+    let _ = sqlx::query!(
+        r#"
+        UPDATE finance_payment_records
+        SET status = 'VERIFIED', transaction_id = $1, notify_status = 'received'
+        WHERE prepay_id IN (
+            SELECT pr.prepay_id FROM finance_payment_records pr
+            JOIN orders o ON pr.order_id = o.id
+            WHERE o.order_no = $2
+            LIMIT 1
+        )
+        "#,
+        transaction_id,
+        out_trade_no,
+    )
+    .execute(&state.db_pool)
+    .await;
+
+    // Update order paid_amount and status
+    let _ = sqlx::query!(
+        r#"
+        UPDATE orders
+        SET paid_amount_cents = paid_amount_cents + $1,
+            status = CASE
+                WHEN paid_amount_cents + $1 >= total_amount_cents THEN 'paid'::order_status
+                ELSE 'partial_paid'::order_status
+            END
+        WHERE order_no = $2
+        "#,
+        notified_fee,
+        out_trade_no,
+    )
+    .execute(&state.db_pool)
+    .await;
+
+    tracing::info!("WeChat Pay success: order={}, txn={}", out_trade_no, transaction_id);
+    Ok(OK_XML.to_string())
+}
+
+// Parse all XML key-value pairs (handles both plain and CDATA values)
+fn parse_xml_all_fields(xml: &str) -> std::collections::BTreeMap<String, String> {
+    let mut map = std::collections::BTreeMap::new();
+    let mut rest = xml;
+    while let Some(open_start) = rest.find('<') {
+        let after_open = &rest[open_start + 1..];
+        if after_open.starts_with('/') || after_open.starts_with('?') || after_open.starts_with('!') {
+            rest = &rest[open_start + 1..];
+            continue;
+        }
+        let tag_end = match after_open.find('>') {
+            Some(i) => i,
+            None => break,
+        };
+        let tag = &after_open[..tag_end];
+        if tag == "xml" {
+            rest = &after_open[tag_end + 1..];
+            continue;
+        }
+        let after_tag = &after_open[tag_end + 1..];
+        let close_tag = format!("</{}>", tag);
+        let close_pos = match after_tag.find(&close_tag) {
+            Some(i) => i,
+            None => { rest = after_tag; continue; }
+        };
+        let raw_value = &after_tag[..close_pos];
+        let value = if raw_value.starts_with("<![CDATA[") && raw_value.ends_with("]]>") {
+            raw_value[9..raw_value.len() - 3].to_string()
+        } else {
+            raw_value.to_string()
+        };
+        map.insert(tag.to_string(), value);
+        rest = &after_tag[close_pos + close_tag.len()..];
+    }
+    map
+}
+
+// Verify WeChat V2 HMAC-SHA256 notify signature using constant-time compare
+fn verify_wechat_notify_signature(
+    fields: &std::collections::BTreeMap<String, String>,
+    received_sign: &str,
+    api_key: &str,
+) -> bool {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+    type HmacSha256 = Hmac<Sha256>;
+
+    let query = fields.iter()
+        .filter(|(k, v)| k.as_str() != "sign" && !v.is_empty())
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect::<Vec<_>>()
+        .join("&");
+    let string_to_sign = format!("{}&key={}", query, api_key);
+
+    let mut mac = HmacSha256::new_from_slice(api_key.as_bytes())
+        .expect("HMAC can take key of any size");
+    mac.update(string_to_sign.as_bytes());
+    let computed = hex::encode(mac.finalize().into_bytes()).to_uppercase();
+    let expected = received_sign.to_uppercase();
+
+    // Constant-time compare to prevent timing side-channel
+    if computed.len() != expected.len() { return false; }
+    let mut diff = 0u8;
+    for (a, b) in computed.as_bytes().iter().zip(expected.as_bytes().iter()) {
+        diff |= a ^ b;
+    }
+    diff == 0
+}
+
+fn compute_hmac_sha256_sign(params: &[(&str, &str)], key: &str) -> String {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+    use std::collections::BTreeMap;
+    type HmacSha256 = Hmac<Sha256>;
+
+    let map: BTreeMap<&str, &str> = params.iter().cloned().collect();
+    let query = map.iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect::<Vec<_>>()
+        .join("&");
+
+    let mut mac = HmacSha256::new_from_slice(key.as_bytes())
+        .expect("HMAC can take key of any size");
+    mac.update(query.as_bytes());
+    hex::encode(mac.finalize().into_bytes()).to_uppercase()
+}
+
+fn extract_xml_value(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{}>", tag);
+    let close = format!("</{}>", tag);
+    let cdata_open = format!("<{}><![CDATA[", tag);
+    let cdata_close = "]]></";
+
+    if let Some(start) = xml.find(&cdata_open) {
+        let content_start = start + cdata_open.len();
+        if let Some(end) = xml[content_start..].find(cdata_close) {
+            return Some(xml[content_start..content_start + end].to_string());
+        }
+    }
+
+    if let Some(start) = xml.find(&open) {
+        let content_start = start + open.len();
+        if let Some(end) = xml[content_start..].find(&close) {
+            return Some(xml[content_start..content_start + end].to_string());
+        }
+    }
+    None
 }
 

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) FROM trial_classes WHERE base_id = $1 AND created_at >= date_trunc('month', CURRENT_DATE)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d8a40953b6dd17e90482b1ebc6e57a059f21f005af312d9139cdbb982fe4bbff"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT date_trunc('day', created_at) as day, SUM(points_change) as pts\n        FROM point_transactions\n        WHERE participant_id = $1 AND created_at >= NOW() - INTERVAL '7 days'\n        GROUP BY day ORDER BY day\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 1,
+        "name": "pts",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "3124b6a961141307d0e2c148fe656c6868792b196630aba0ecd0b87778195964"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO base_content_access (base_id, package_id, granted_by)\n        VALUES ($1, $2, $3)\n        ON CONFLICT (base_id, package_id) DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c5f9b7ea5c6b8c66d15d3727c41622c437c1bfa1d4927247334d25581dd7bfd7"
+}

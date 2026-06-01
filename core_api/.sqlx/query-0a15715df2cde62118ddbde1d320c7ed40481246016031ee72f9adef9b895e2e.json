@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE equipment\n        SET status = $1, notes = COALESCE($2, notes), last_checked_at = NOW(), updated_at = NOW()\n        WHERE id = $3 AND hq_id = $4\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a15715df2cde62118ddbde1d320c7ed40481246016031ee72f9adef9b895e2e"
+}

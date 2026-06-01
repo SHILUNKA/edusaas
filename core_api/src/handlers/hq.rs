@@ -2,9 +2,13 @@
  * src/handlers/hq.rs
  * 职责: 租户级总览 (V16.2 - 增加基地信息查询)
  */
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{extract::{Path, State}, http::StatusCode, Json};
+use uuid::Uuid;
 use super::AppState;
-use crate::models::{Claims, ParticipantDetail, DashboardStats, AdvancedDashboardStats, PendingStaff, BaseRankingItem};
+use crate::models::{
+    Claims, ParticipantDetail, DashboardStats, AdvancedDashboardStats, PendingStaff, BaseRankingItem,
+    ContentPackage, CreateContentPackagePayload, UpdateLicenseTierPayload, GrantContentAccessPayload,
+};
 
 // (GET /api/v1/hq/participants)
 // (★ V16.3 - 增加 last_class_time)
@@ -346,7 +350,7 @@ pub async fn get_hq_dashboard_pending_staff_handler(
         r#"
         SELECT 
             u.full_name,
-            COALESCE(r.name, '员工') as role_name,
+            COALESCE(r.name_key, '员工') as role_name,
             u.created_at
         FROM users u
         LEFT JOIN user_roles ur ON u.id = ur.user_id
@@ -365,4 +369,220 @@ pub async fn get_hq_dashboard_pending_staff_handler(
     })?;
 
     Ok(Json(staff))
+}
+
+// ==========================================
+// Track B: License Tier & Content Center
+// ==========================================
+
+// PUT /api/v1/hq/bases/:id/license
+pub async fn update_base_license_tier_handler(
+    State(state): State<AppState>,
+    claims: Claims,
+    Path(base_id): Path<Uuid>,
+    Json(payload): Json<UpdateLicenseTierPayload>,
+) -> Result<StatusCode, StatusCode> {
+    if !claims.roles.iter().any(|r| r == "role.hq.admin") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    let valid_tiers = ["STANDARD", "PREMIUM", "ENTERPRISE"];
+    if !valid_tiers.contains(&payload.license_tier.as_str()) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    let rows = sqlx::query!(
+        r#"
+        UPDATE bases
+        SET license_tier = $1,
+            auth_start_date = COALESCE($2, auth_start_date),
+            auth_end_date = COALESCE($3, auth_end_date)
+        WHERE id = $4 AND hq_id = $5
+        "#,
+        payload.license_tier,
+        payload.auth_start_date,
+        payload.auth_end_date,
+        base_id,
+        claims.hq_id,
+    )
+    .execute(&state.db_pool)
+    .await
+    .map_err(|e| {
+        tracing::error!("update_base_license_tier failed: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    if rows.rows_affected() == 0 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(StatusCode::OK)
+}
+
+// GET /api/v1/hq/content-packages
+pub async fn list_content_packages_handler(
+    State(state): State<AppState>,
+    claims: Claims,
+) -> Result<Json<Vec<ContentPackage>>, StatusCode> {
+    if !claims.roles.iter().any(|r| r.starts_with("role.hq.")) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    let packages = sqlx::query_as::<_, ContentPackage>(
+        r#"
+        SELECT id, hq_id, name, description, package_type, tier_required,
+               file_url, cover_url, is_active, created_at
+        FROM content_packages
+        WHERE hq_id = $1
+        ORDER BY tier_required, package_type, name
+        "#,
+    )
+    .bind(claims.hq_id)
+    .fetch_all(&state.db_pool)
+    .await
+    .map_err(|e| {
+        tracing::error!("list_content_packages failed: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    Ok(Json(packages))
+}
+
+// POST /api/v1/hq/content-packages
+pub async fn create_content_package_handler(
+    State(state): State<AppState>,
+    claims: Claims,
+    Json(payload): Json<CreateContentPackagePayload>,
+) -> Result<Json<ContentPackage>, StatusCode> {
+    if !claims.roles.iter().any(|r| r == "role.hq.admin" || r == "role.hq.operation") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    let valid_tiers = ["STANDARD", "PREMIUM", "ENTERPRISE"];
+    if !valid_tiers.contains(&payload.tier_required.as_str()) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    let pkg = sqlx::query_as::<_, ContentPackage>(
+        r#"
+        INSERT INTO content_packages (hq_id, name, description, package_type, tier_required, file_url, cover_url)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING *
+        "#,
+    )
+    .bind(claims.hq_id)
+    .bind(&payload.name)
+    .bind(&payload.description)
+    .bind(&payload.package_type)
+    .bind(&payload.tier_required)
+    .bind(&payload.file_url)
+    .bind(&payload.cover_url)
+    .fetch_one(&state.db_pool)
+    .await
+    .map_err(|e| {
+        tracing::error!("create_content_package failed: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    Ok(Json(pkg))
+}
+
+// POST /api/v1/hq/content-access
+pub async fn grant_content_access_handler(
+    State(state): State<AppState>,
+    claims: Claims,
+    Json(payload): Json<GrantContentAccessPayload>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !claims.roles.iter().any(|r| r == "role.hq.admin") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    let hq_id = claims.hq_id;
+
+    // Security: Verify both base and content package belong to caller's HQ
+    let base_ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM bases WHERE id = $1 AND hq_id = $2)"
+    )
+    .bind(payload.base_id)
+    .bind(hq_id)
+    .fetch_one(&state.db_pool)
+    .await
+    .unwrap_or(false);
+
+    let pkg_ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM content_packages WHERE id = $1 AND hq_id = $2)"
+    )
+    .bind(payload.package_id)
+    .bind(hq_id)
+    .fetch_one(&state.db_pool)
+    .await
+    .unwrap_or(false);
+
+    if !base_ok || !pkg_ok {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    let user_id: Option<Uuid> = sqlx::query_scalar!(
+        "SELECT id FROM users WHERE email = $1",
+        claims.sub
+    )
+    .fetch_optional(&state.db_pool)
+    .await
+    .unwrap_or(None);
+
+    sqlx::query!(
+        r#"
+        INSERT INTO base_content_access (base_id, package_id, granted_by)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (base_id, package_id) DO NOTHING
+        "#,
+        payload.base_id,
+        payload.package_id,
+        user_id,
+    )
+    .execute(&state.db_pool)
+    .await
+    .map_err(|e| {
+        tracing::error!("grant_content_access failed: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    Ok(Json(serde_json::json!({ "message": "Access granted" })))
+}
+
+// GET /api/v1/base/content-packages  (C端基地可见的授权内容包)
+pub async fn get_base_content_packages_handler(
+    State(state): State<AppState>,
+    claims: Claims,
+) -> Result<Json<Vec<ContentPackage>>, StatusCode> {
+    let base_id = claims.base_id.ok_or(StatusCode::FORBIDDEN)?;
+
+    let packages = sqlx::query_as::<_, ContentPackage>(
+        r#"
+        SELECT cp.id, cp.hq_id, cp.name, cp.description, cp.package_type,
+               cp.tier_required, cp.file_url, cp.cover_url, cp.is_active, cp.created_at
+        FROM content_packages cp
+        JOIN bases b ON b.hq_id = cp.hq_id
+        WHERE b.id = $1
+          AND cp.is_active = true
+          AND (
+              cp.tier_required = 'STANDARD'
+              OR EXISTS (
+                  SELECT 1 FROM base_content_access bca
+                  WHERE bca.base_id = $1 AND bca.package_id = cp.id
+              )
+              OR b.license_tier = 'ENTERPRISE'
+              OR (b.license_tier = 'PREMIUM' AND cp.tier_required IN ('STANDARD', 'PREMIUM'))
+          )
+        ORDER BY cp.package_type, cp.name
+        "#,
+    )
+    .bind(base_id)
+    .fetch_all(&state.db_pool)
+    .await
+    .map_err(|e| {
+        tracing::error!("get_base_content_packages failed: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    Ok(Json(packages))
 }

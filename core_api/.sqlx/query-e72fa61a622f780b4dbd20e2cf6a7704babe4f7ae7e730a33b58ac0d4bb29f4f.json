@@ -1,0 +1,142 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT \n            tc.id as \"id!: uuid::Uuid\",\n            tc.base_id as \"base_id!: uuid::Uuid\",\n            tc.lead_id as \"lead_id: uuid::Uuid\",\n            tc.student_name,\n            tc.student_age,\n            tc.student_grade,\n            tc.parent_name,\n            tc.parent_phone,\n            tc.parent_wechat,\n            tc.scheduled_at,\n            tc.duration,\n            tc.teacher_id as \"teacher_id: uuid::Uuid\",\n            u.full_name as teacher_name,\n            tc.classroom,\n            tc.course_type,\n            tc.status,\n            tc.student_performance,\n            tc.parent_satisfaction,\n            tc.conversion_intent,\n            tc.notes,\n            tc.created_at\n        FROM trial_classes tc\n        LEFT JOIN users u ON tc.teacher_id = u.id\n        WHERE tc.id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: uuid::Uuid",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "base_id!: uuid::Uuid",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "lead_id: uuid::Uuid",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "student_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "student_age",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "student_grade",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "parent_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "parent_phone",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "parent_wechat",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "scheduled_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "duration",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 11,
+        "name": "teacher_id: uuid::Uuid",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 12,
+        "name": "teacher_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 13,
+        "name": "classroom",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 14,
+        "name": "course_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 15,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 16,
+        "name": "student_performance",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 17,
+        "name": "parent_satisfaction",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 18,
+        "name": "conversion_intent",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 19,
+        "name": "notes",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 20,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "e72fa61a622f780b4dbd20e2cf6a7704babe4f7ae7e730a33b58ac0d4bb29f4f"
+}

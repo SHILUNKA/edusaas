@@ -1210,3 +1210,155 @@ pub struct UpcomingClass {
     pub enrolled_count: i64,
     pub max_capacity: i32,
 }
+
+// ==========================================
+// 15. License 授权分级 (Track B)
+// ==========================================
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct ContentPackage {
+    pub id: Uuid,
+    pub hq_id: Uuid,
+    pub name: String,
+    pub description: Option<String>,
+    pub package_type: String,
+    pub tier_required: String,
+    pub file_url: Option<String>,
+    pub cover_url: Option<String>,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateContentPackagePayload {
+    pub name: String,
+    pub description: Option<String>,
+    pub package_type: String,        // course, vr_material, activity_sop
+    pub tier_required: String,       // STANDARD, PREMIUM, ENTERPRISE
+    pub file_url: Option<String>,
+    pub cover_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateLicenseTierPayload {
+    pub license_tier: String,        // STANDARD, PREMIUM, ENTERPRISE
+    pub auth_start_date: Option<NaiveDate>,
+    pub auth_end_date: Option<NaiveDate>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GrantContentAccessPayload {
+    pub base_id: Uuid,
+    pub package_id: Uuid,
+}
+
+// ==========================================
+// 16. 设备管理 (Track C)
+// ==========================================
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Equipment {
+    pub id: Uuid,
+    pub hq_id: Uuid,
+    pub base_id: Option<Uuid>,
+    pub name: String,
+    pub equipment_type: String,
+    pub model_number: Option<String>,
+    pub serial_number: Option<String>,
+    pub status: String,
+    pub purchased_at: Option<NaiveDate>,
+    pub last_checked_at: Option<DateTime<Utc>>,
+    pub notes: Option<String>,
+    pub created_at: DateTime<Utc>,
+    #[sqlx(default)]
+    pub base_name: Option<String>,
+    #[sqlx(default)]
+    pub fault_count: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateEquipmentPayload {
+    pub name: String,
+    pub equipment_type: String,
+    pub model_number: Option<String>,
+    pub serial_number: Option<String>,
+    pub purchased_at: Option<NaiveDate>,
+    pub notes: Option<String>,
+    pub base_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateEquipmentStatusPayload {
+    pub status: String,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct EquipmentFaultReport {
+    pub id: Uuid,
+    pub equipment_id: Uuid,
+    pub reported_by: Option<Uuid>,
+    pub description: String,
+    pub severity: String,
+    pub resolved_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    #[sqlx(default)]
+    pub reporter_name: Option<String>,
+    #[sqlx(default)]
+    pub equipment_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateFaultReportPayload {
+    pub equipment_id: Uuid,
+    pub description: String,
+    pub severity: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ResolveFaultPayload {
+    pub resolution_notes: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EquipmentStats {
+    pub total: i64,
+    pub idle: i64,
+    pub in_use: i64,
+    pub fault: i64,
+    pub maintenance: i64,
+}
+
+// ==========================================
+// 17. 微信支付 (Track A)
+// ==========================================
+
+#[derive(Debug, Deserialize)]
+pub struct CreatePrepayPayload {
+    pub order_id: Uuid,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PrepayResponse {
+    pub prepay_id: String,
+    pub timestamp: String,
+    pub nonce_str: String,
+    pub package: String,
+    pub sign_type: String,
+    pub pay_sign: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WechatNotifyPayload {
+    pub id: Option<String>,
+    pub resource: Option<WechatNotifyResource>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WechatNotifyResource {
+    pub algorithm: Option<String>,
+    pub ciphertext: Option<String>,
+    pub nonce: Option<String>,
+    pub associated_data: Option<String>,
+}

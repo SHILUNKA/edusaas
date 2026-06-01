@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT \n            l.id, l.change_amount, l.reason, l.created_at,\n            p.name as product_name, p.sku, p.image_url\n        FROM inventory_logs l\n        JOIN hq_products p ON l.product_id = p.id\n        WHERE l.base_id = $1\n        ORDER BY l.created_at DESC\n        LIMIT 100\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "change_amount",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "product_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "sku",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "image_url",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "b6eaa10981a184c9ea6347868c7179a11aeba4435a54e36a0589f3bc75fcf768"
+}

@@ -74,15 +74,39 @@ pub async fn wechat_login_handler(
     Json(payload): Json<WechatLoginPayload>,
 ) -> Result<Json<WechatLoginResponse>, StatusCode> {
     
-    // TODO: 实际项目中需要调用微信API换取openid
-    // 这里暂时模拟一个openid用于开发测试
     let wechat_openid = if payload.code == "test-code" {
         "test-openid-12345".to_string()
     } else {
-        // 真实场景：调用微信API
-        // let wx_response = get_wechat_openid(&payload.code).await?;
-        // wx_response.openid
-        format!("openid_{}", uuid::Uuid::new_v4().to_string())
+        let app_id = std::env::var("WECHAT_APP_ID").map_err(|_| {
+            tracing::error!("WECHAT_APP_ID not configured");
+            StatusCode::BAD_REQUEST
+        })?;
+        let app_secret = std::env::var("WECHAT_APP_SECRET").map_err(|_| {
+            tracing::error!("WECHAT_APP_SECRET not configured");
+            StatusCode::BAD_REQUEST
+        })?;
+        let url = format!(
+            "https://api.weixin.qq.com/sns/jscode2session?appid={}&secret={}&js_code={}&grant_type=authorization_code",
+            app_id, app_secret, payload.code
+        );
+        let wx_resp: serde_json::Value = state.http_client
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| { tracing::error!("WeChat code2session failed: {}", e); StatusCode::BAD_GATEWAY })?
+            .json()
+            .await
+            .map_err(|e| { tracing::error!("WeChat response parse failed: {}", e); StatusCode::BAD_GATEWAY })?;
+        if let Some(errcode) = wx_resp["errcode"].as_i64() {
+            if errcode != 0 {
+                tracing::error!("WeChat code2session error {}: {}", errcode, wx_resp["errmsg"].as_str().unwrap_or(""));
+                return Err(StatusCode::UNAUTHORIZED);
+            }
+        }
+        wx_resp["openid"].as_str().filter(|s| !s.is_empty()).map(|s| s.to_string()).ok_or_else(|| {
+            tracing::error!("WeChat code2session returned empty openid");
+            StatusCode::UNAUTHORIZED
+        })?
     };
 
     // 查询是否已存在该openid的customer

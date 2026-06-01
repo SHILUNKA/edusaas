@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, price_cents, stock_quantity FROM hq_products WHERE id = $1 AND is_active = true FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "price_cents",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "stock_quantity",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "abe828aa8b3b7937c1bb37747a374a5562fbf523311f63138d66b548f452509a"
+}

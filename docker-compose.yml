@@ -24,10 +24,16 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: "postgres://admin:password123@db:5432/edusaas_dev"
+      # 用提交在版本库里的 .sqlx 缓存做编译期查询校验，使容器编译不依赖"库里已有全部表"。
+      # 这样 docker compose up 全新启动也能：编译离线 → 运行期 sqlx::migrate! 建全部表 → 正常服务。
+      SQLX_OFFLINE: "true"
       AI_API_URL: "http://ai_api:8001"
       RUST_LOG: "info"
       JWT_SECRET: "my_super_secret_key_for_dev_v1"
       CORS_ALLOWED_ORIGINS: "http://localhost:3000,http://192.168.10.68:3000"
+      # ⚠️ 仅本地开发：启用 dev_token_ 后门（小程序自动登录依赖）。
+      #    生产环境务必删除此行，后门将自动彻底关闭。
+      ALLOW_DEV_TOKEN: "true"
 
     volumes:
       - ./core_api:/app

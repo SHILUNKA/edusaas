@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE bases\n        SET license_tier = $1,\n            auth_start_date = COALESCE($2, auth_start_date),\n            auth_end_date = COALESCE($3, auth_end_date)\n        WHERE id = $4 AND hq_id = $5\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Date",
+        "Date",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "15dfcdcc36af9e7ce49289cfc9b6190e88472fa3ed0532ff177bde52dcef9f88"
+}

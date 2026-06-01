@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    UPDATE leads \n                    SET status = 'converted', \n                        converted_to_customer_id = $1, \n                        converted_at = CURRENT_TIMESTAMP,\n                        updated_at = CURRENT_TIMESTAMP\n                    WHERE id = $2 AND converted_to_customer_id IS NULL\n                    ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d07a8506cbf73534f8d396257c2499552e03cff5fed5b7f310f94b1a898a55c2"
+}

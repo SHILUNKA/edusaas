@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO customers (\n                id, hq_id, base_id, name, phone_number, wechat_openid, \n                customer_type, lead_source, created_at, updated_at\n            )\n            VALUES ($1, $2, $3, $4, $5, $6, 'prospect', 'trial_class', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e473e5f64967903fa50d96b0ac9dd6a943de98ecda0dacb700140068868f191"
+}

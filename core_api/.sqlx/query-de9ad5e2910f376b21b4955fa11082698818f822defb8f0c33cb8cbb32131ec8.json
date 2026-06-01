@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT \n            id, \n            full_name as name, \n            email, \n            (\n                SELECT r.name_key \n                FROM user_roles ur \n                JOIN roles r ON ur.role_id = r.id \n                WHERE ur.user_id = users.id \n                LIMIT 1\n            ) as \"role?\", \n            phone_number, \n            NULL::text as avatar_url, \n            staff_status::text as status, \n            created_at\n        FROM users\n        WHERE base_id = $1\n        ORDER BY created_at DESC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "email",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "role?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "phone_number",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      null,
+      true,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "de9ad5e2910f376b21b4955fa11082698818f822defb8f0c33cb8cbb32131ec8"
+}

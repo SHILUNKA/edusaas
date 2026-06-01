@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE trial_classes\n        SET feedback = $1,\n            student_performance = $2,\n            parent_satisfaction = $3,\n            conversion_intent = $4,\n            status = 'completed',\n            updated_at = CURRENT_TIMESTAMP\n        WHERE id = $5\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4",
+        "Int4",
+        "Varchar",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ab952a61084d0fa7fedf0aecb168291da1893c9f28bc9512ebba02e8e387d5d2"
+}

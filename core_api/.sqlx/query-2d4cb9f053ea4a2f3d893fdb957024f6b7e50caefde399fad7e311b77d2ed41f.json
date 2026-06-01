@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE equipment SET status = 'fault', updated_at = NOW() WHERE id = $1 AND hq_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d4cb9f053ea4a2f3d893fdb957024f6b7e50caefde399fad7e311b77d2ed41f"
+}

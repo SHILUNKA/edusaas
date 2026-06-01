@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT \n            d.day::date as \"date!\",\n            COUNT(p.id) as \"count!\"\n        FROM (\n            SELECT generate_series(CURRENT_DATE - INTERVAL '6 days', CURRENT_DATE, '1 day')::date as day\n        ) d\n        LEFT JOIN participants p ON date(p.created_at) = d.day AND p.hq_id = $1\n        GROUP BY d.day\n        ORDER BY d.day ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "date!",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "4c76c680415d62c65bd620b63492c6f835dab14fcc302e149d2386a338a91b0e"
+}

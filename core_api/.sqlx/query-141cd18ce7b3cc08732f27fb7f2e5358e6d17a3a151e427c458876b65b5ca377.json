@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO customer_memberships\n                               (customer_id, tier_id, hq_id, start_date, expiry_date, remaining_uses, is_active)\n                               VALUES ($1, $2, $3, NOW(), $4, $5, true)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "141cd18ce7b3cc08732f27fb7f2e5358e6d17a3a151e427c458876b65b5ca377"
+}

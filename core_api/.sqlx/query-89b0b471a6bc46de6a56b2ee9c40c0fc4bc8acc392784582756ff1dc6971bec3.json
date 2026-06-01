@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT \n            COUNT(*) as \"count!\",\n            COALESCE(SUM(CASE WHEN type = 'b2c' THEN paid_amount_cents ELSE 0 END), 0) as \"toc!\",\n            COALESCE(SUM(CASE WHEN type = 'b2b' THEN paid_amount_cents ELSE 0 END), 0) as \"tob!\",\n            COALESCE(SUM(paid_amount_cents), 0) as \"total!\"\n        FROM orders\n        WHERE base_id = $1 \n          AND (DATE(paid_date) = CURRENT_DATE \n               OR (status = 'paid' AND DATE(updated_at) = CURRENT_DATE))\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "toc!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "tob!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "total!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "89b0b471a6bc46de6a56b2ee9c40c0fc4bc8acc392784582756ff1dc6971bec3"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT to_char(date_trunc('month', created_at), 'YYYY-MM') as month,\n                       SUM(total_amount_cents) as total\n                FROM orders\n                WHERE base_id = $1 AND status = 'paid' \n                      AND created_at >= date_trunc('month', CURRENT_DATE - INTERVAL '5 months')\n                GROUP BY 1\n                ORDER BY 1\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "month",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "total",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "62cd0957ba3c381f3b50eb67a41bd61f6b254391ca07f58a3377e2dd03c7c858"
+}

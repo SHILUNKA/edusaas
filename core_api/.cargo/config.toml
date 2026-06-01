@@ -1,0 +1,6 @@
+# 使用 USTC 镜像加速 crates.io 拉取（与 Dockerfile 中的镜像配置一致）。
+[source.crates-io]
+replace-with = "ustc"
+
+[source.ustc]
+registry = "sparse+https://mirrors.ustc.edu.cn/crates.io-index/"

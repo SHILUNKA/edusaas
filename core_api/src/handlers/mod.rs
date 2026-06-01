@@ -121,6 +121,9 @@ pub use trial_class::*;
 pub mod workspace;
 pub use workspace::*;
 
+pub mod equipment;
+pub use equipment::*;
+
 // --- (★ V16.0 新增: 通用状态切换逻辑) ---
 // 这是一个辅助函数，不是 Handler，供具体 Handler 调用
 pub async fn toggle_status_common(

@@ -1,14 +1,10 @@
 /*
  * src/handlers/staff.rs
- * 职责: 人效风控 - Staff/Personnel Risk Control & Rankings
+ * 职责: 人效风控 (P7: 迁移至 AppError)
  */
-use axum::{extract::State, http::StatusCode, Json};
-use super::AppState;
+use axum::{extract::State, Json};
+use super::{AppError, AppResult, AppState};
 use crate::models::Claims;
-
-// ==========================================
-// 1. Risk Control Dashboard
-// ==========================================
 
 #[derive(serde::Serialize)]
 pub struct StaffRiskStats {
@@ -22,19 +18,16 @@ pub struct RiskAlert {
     pub message: String,
 }
 
-// GET /api/v1/hq/staff/risk-stats
 pub async fn get_staff_risk_stats_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<StaffRiskStats>, StatusCode> {
-    // Check HQ admin permission
+) -> AppResult<Json<StaffRiskStats>> {
     if !claims.roles.iter().any(|r| r == "role.hq.admin") {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("hq.admin required".to_string()));
     }
 
     let hq_id = claims.hq_id;
 
-    // Calculate health score based on active users
     let total_users = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM users WHERE hq_id = $1"
     )
@@ -57,12 +50,11 @@ pub async fn get_staff_risk_stats_handler(
         100.0
     };
 
-    // Get inactive accounts (not logged in for 30+ days)
     let inactive_count = sqlx::query_scalar::<_, i64>(
         r#"
-        SELECT COUNT(*) 
-        FROM users 
-        WHERE hq_id = $1 
+        SELECT COUNT(*)
+        FROM users
+        WHERE hq_id = $1
         AND is_active = true
         AND (last_login_at IS NULL OR last_login_at < NOW() - INTERVAL '30 days')
         "#
@@ -80,13 +72,12 @@ pub async fn get_staff_risk_stats_handler(
         });
     }
 
-    // Check for inactive staff that should be frozen
     let unfrozen_inactive = sqlx::query_scalar::<_, i64>(
         r#"
-        SELECT COUNT(*) 
-        FROM users 
-        WHERE hq_id = $1 
-        AND staff_status = 'resigned' 
+        SELECT COUNT(*)
+        FROM users
+        WHERE hq_id = $1
+        AND staff_status = 'resigned'
         AND is_active = true
         "#
     )
@@ -102,15 +93,8 @@ pub async fn get_staff_risk_stats_handler(
         });
     }
 
-    Ok(Json(StaffRiskStats {
-        health_score,
-        alerts,
-    }))
+    Ok(Json(StaffRiskStats { health_score, alerts }))
 }
-
-// ==========================================
-// 2. Key Personnel
-// ==========================================
 
 #[derive(serde::Serialize)]
 pub struct KeyPersonnelItem {
@@ -122,29 +106,26 @@ pub struct KeyPersonnelItem {
     pub avatar: String,
 }
 
-// GET /api/v1/hq/staff/key-personnel
 pub async fn get_key_personnel_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<Vec<KeyPersonnelItem>>, StatusCode> {
+) -> AppResult<Json<Vec<KeyPersonnelItem>>> {
     if !claims.roles.iter().any(|r| r == "role.hq.admin") {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("hq.admin required".to_string()));
     }
 
     let hq_id = claims.hq_id;
 
-    // Get HQ admins and base principals
-    // Note: Simplified query - just get active users with base info
     let personnel = sqlx::query_as::<_, (uuid::Uuid, String, Option<String>, Option<uuid::Uuid>)>(
         r#"
-        SELECT 
+        SELECT
             u.id,
             u.full_name,
             b.name as base_name,
             u.base_id
         FROM users u
         LEFT JOIN bases b ON u.base_id = b.id
-        WHERE u.hq_id = $1 
+        WHERE u.hq_id = $1
         AND u.is_active = true
         ORDER BY u.created_at DESC
         LIMIT 10
@@ -153,7 +134,7 @@ pub async fn get_key_personnel_handler(
     .bind(hq_id)
     .fetch_all(&state.db_pool)
     .await
-    .unwrap_or(vec![]);
+    .unwrap_or_default();
 
     let result = personnel.into_iter().map(|(id, name, base_name, base_id)| {
         let (role_type, role_name, display_base_name) = if base_id.is_none() {
@@ -161,24 +142,11 @@ pub async fn get_key_personnel_handler(
         } else {
             ("principal".to_string(), "基地负责人".to_string(), base_name.unwrap_or("未知基地".to_string()))
         };
-        
-        KeyPersonnelItem {
-            id,
-            name,
-            role_type,
-            role_name,
-            base_name: display_base_name,
-            avatar: "".to_string(),
-        }
+        KeyPersonnelItem { id, name, role_type, role_name, base_name: display_base_name, avatar: "".to_string() }
     }).collect();
-
 
     Ok(Json(result))
 }
-
-// ==========================================
-// 3. Base Rankings
-// ==========================================
 
 #[derive(serde::Serialize)]
 pub struct BaseRankingData {
@@ -188,27 +156,23 @@ pub struct BaseRankingData {
     pub score: String,
 }
 
-// GET /api/v1/hq/staff/rankings/purchase
 pub async fn get_purchase_rankings_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<Vec<BaseRankingData>>, StatusCode> {
+) -> AppResult<Json<Vec<BaseRankingData>>> {
     if !claims.roles.iter().any(|r| r == "role.hq.admin") {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("hq.admin required".to_string()));
     }
 
-    let hq_id = claims.hq_id;
-
-    // Get bases ranked by total purchase amount (from supply orders)
     let rankings = sqlx::query_as::<_, (uuid::Uuid, String, String, Option<i64>)>(
         r#"
-        SELECT 
+        SELECT
             b.id,
             b.name,
             COALESCE(b.address, '未分配区域') as region,
             COALESCE(SUM(so.total_amount_cents), 0) as total_purchase
         FROM bases b
-        LEFT JOIN supply_orders so ON b.id = so.base_id 
+        LEFT JOIN supply_orders so ON b.id = so.base_id
             AND so.status IN ('paid', 'shipped', 'completed')
         WHERE b.hq_id = $1
         GROUP BY b.id, b.name, b.address
@@ -216,47 +180,36 @@ pub async fn get_purchase_rankings_handler(
         LIMIT 5
         "#,
     )
-    .bind(hq_id)
+    .bind(claims.hq_id)
     .fetch_all(&state.db_pool)
     .await
-    .unwrap_or(vec![]);
+    .unwrap_or_default();
 
     let result = rankings.into_iter().map(|(id, name, region, total_purchase)| {
         let amount = (total_purchase.unwrap_or(0) as f64) / 100.0;
-        BaseRankingData {
-            id,
-            name,
-            region,
-            score: format!("{:.0}", amount),
-        }
+        BaseRankingData { id, name, region, score: format!("{:.0}", amount) }
     }).collect();
-
-
 
     Ok(Json(result))
 }
 
-// GET /api/v1/hq/staff/rankings/activity
 pub async fn get_activity_rankings_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<Vec<BaseRankingData>>, StatusCode> {
+) -> AppResult<Json<Vec<BaseRankingData>>> {
     if !claims.roles.iter().any(|r| r == "role.hq.admin") {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("hq.admin required".to_string()));
     }
 
-    let hq_id = claims.hq_id;
-
-    // Activity score based on: class completion rate + student enrollment
     let rankings = sqlx::query_as::<_, (uuid::Uuid, String, String, Option<i64>)>(
         r#"
-        SELECT 
+        SELECT
             b.id,
             b.name,
             COALESCE(b.address, '未分配区域') as region,
             COALESCE(COUNT(DISTINCT CASE WHEN cl.status = 'completed' THEN cl.id END), 0) as activity_score
         FROM bases b
-        LEFT JOIN classes cl ON b.id = cl.base_id 
+        LEFT JOIN classes cl ON b.id = cl.base_id
             AND cl.start_time >= NOW() - INTERVAL '30 days'
         WHERE b.hq_id = $1
         GROUP BY b.id, b.name, b.address
@@ -264,16 +217,14 @@ pub async fn get_activity_rankings_handler(
         LIMIT 5
         "#,
     )
-    .bind(hq_id)
+    .bind(claims.hq_id)
     .fetch_all(&state.db_pool)
     .await
-    .unwrap_or(vec![]);
+    .unwrap_or_default();
 
     let result = rankings.into_iter().map(|(id, name, region, activity_score)| {
         BaseRankingData {
-            id,
-            name,
-            region, // region is already String from COALESCE
+            id, name, region,
             score: format!("{:.1}", (activity_score.unwrap_or(0) as f64)),
         }
     }).collect();

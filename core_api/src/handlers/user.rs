@@ -1,16 +1,14 @@
 /*
  * src/handlers/user.rs
- * 修复逻辑:
- * 1. get_hq_users: SQL 查询增加 u.staff_status::text
- * 2. create_hq_user: 返回的 UserDetail JSON 中增加 staff_status
+ * 职责: 员工账号管理 (P7: 迁移至 AppError)
  */
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{extract::State, Json};
 use uuid::Uuid;
 use bcrypt::{hash, DEFAULT_COST};
 use crate::models::{Claims, UserDetail, CreateUserPayload, UpdateStatusPayload, UpdateUserPayload};
-use super::{AppState};
+use super::{AppError, AppResult, AppState};
 
-use sqlx::{QueryBuilder};
+use sqlx::QueryBuilder;
 use rand::{seq::SliceRandom};
 
 fn generate_strong_password() -> String {
@@ -30,41 +28,33 @@ fn generate_strong_password() -> String {
     password.into_iter().collect()
 }
 
-// (GET) 获取员工列表
 pub async fn get_hq_users(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<Vec<UserDetail>>, StatusCode> {
-    
+) -> AppResult<Json<Vec<UserDetail>>> {
     let hq_id = claims.hq_id;
     let is_hq = claims.roles.iter().any(|r| r == "role.hq.admin");
     let is_base = claims.roles.iter().any(|r| r == "role.base.admin");
 
     if !is_hq && !is_base {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("hq.admin or base.admin required".to_string()));
     }
 
-    // ★★★ [修复 1] SQL 查询增加 u.staff_status::text ★★★
-    // 同时也补上了 skills 和 is_teaching_now 的查询逻辑
     let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
         r#"
-        SELECT 
+        SELECT
             u.id, u.email, u.full_name, u.is_active, u.created_at,
             u.phone_number, u.gender, u.blood_type, u.date_of_birth, u.address,
-            
-            u.staff_status::text, -- <--- 关键修复: 查出状态
-
+            u.staff_status::text,
             u.base_id,
             b.name as base_name,
-            (SELECT r.name_key FROM roles r 
-             JOIN user_roles ur ON r.id = ur.role_id 
+            (SELECT r.name_key FROM roles r
+             JOIN user_roles ur ON r.id = ur.role_id
              WHERE ur.user_id = u.id LIMIT 1) as role_name,
-             
             (SELECT STRING_AGG(c.name_key, ', ')
              FROM teacher_qualified_courses tqc
              JOIN courses c ON tqc.course_id = c.id
              WHERE tqc.teacher_id = u.id) as skills,
-             
             EXISTS (
                 SELECT 1 FROM classes cl
                 JOIN class_teachers ct ON cl.id = ct.class_id
@@ -72,10 +62,9 @@ pub async fn get_hq_users(
                 AND cl.status = 'scheduled'
                 AND CURRENT_TIMESTAMP BETWEEN cl.start_time AND cl.end_time
             ) as is_teaching_now
-
         FROM users u
         LEFT JOIN bases b ON u.base_id = b.id
-        WHERE u.hq_id = 
+        WHERE u.hq_id =
         "#
     );
 
@@ -86,7 +75,7 @@ pub async fn get_hq_users(
             query_builder.push(" AND u.base_id = ");
             query_builder.push_bind(base_id);
         } else {
-            return Err(StatusCode::FORBIDDEN);
+            return Err(AppError::Forbidden("base_id required".to_string()));
         }
     }
 
@@ -94,46 +83,40 @@ pub async fn get_hq_users(
 
     let users = query_builder.build_query_as::<UserDetail>()
         .fetch_all(&state.db_pool)
-        .await
-        .map_err(|e| {
-            tracing::error!("Failed to fetch users: {}", e);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+        .await?;
 
     Ok(Json(users))
 }
 
-// (POST) 创建新员工
 pub async fn create_hq_user(
     State(state): State<AppState>,
     claims: Claims,
     Json(payload): Json<CreateUserPayload>,
-) -> Result<Json<UserDetail>, StatusCode> {
-    
+) -> AppResult<Json<UserDetail>> {
     let is_hq = claims.roles.iter().any(|r| r == "role.hq.admin");
     let is_base = claims.roles.iter().any(|r| r == "role.base.admin");
 
     if !is_hq && !is_base {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("hq.admin or base.admin required".to_string()));
     }
 
     let (final_base_id, final_role_key) = if is_hq {
         (payload.base_id, payload.role_key.clone())
     } else {
-        let my_base_id = claims.base_id.ok_or(StatusCode::FORBIDDEN)?;
+        let my_base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
         let allowed_roles = vec!["role.base.academic", "role.base.finance", "role.teacher", "role.base.hr"];
         if !allowed_roles.contains(&payload.role_key.as_str()) {
-            return Err(StatusCode::FORBIDDEN);
+            return Err(AppError::Forbidden("role not allowed for base admin".to_string()));
         }
         (Some(my_base_id), payload.role_key.clone())
     };
 
-    let mut tx = state.db_pool.begin().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut tx = state.db_pool.begin().await?;
 
     let plain_password = payload.password.clone().unwrap_or_else(generate_strong_password);
-    let password_hash = hash(&plain_password, DEFAULT_COST).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let password_hash = hash(&plain_password, DEFAULT_COST)
+        .map_err(|e| AppError::Internal(format!("bcrypt error: {}", e)))?;
 
-    // 这里 INSERT 默认用数据库的 staff_status='active'，所以不用改 SQL
     let user_id: Uuid = sqlx::query_scalar(
         r#"
         INSERT INTO users (
@@ -156,11 +139,7 @@ pub async fn create_hq_user(
     .bind(payload.date_of_birth)
     .bind(&payload.address)
     .fetch_one(&mut *tx)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to create user: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     let role_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM roles WHERE name_key = $1 AND hq_id = $2"
@@ -176,11 +155,10 @@ pub async fn create_hq_user(
             .bind(user_id)
             .bind(rid)
             .execute(&mut *tx)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            .await?;
     } else {
         tx.rollback().await.ok();
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(AppError::BadRequest(format!("role '{}' not found", final_role_key)));
     }
 
     if final_role_key == "role.teacher" || final_role_key == "role.base.academic" || final_role_key == "role.base.admin" {
@@ -192,17 +170,12 @@ pub async fn create_hq_user(
             .bind(claims.hq_id)
             .bind(bid)
             .execute(&mut *tx)
-            .await
-            .map_err(|e| {
-                tracing::error!("Failed to create teacher profile: {}", e);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
+            .await?;
         }
     }
 
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit().await?;
 
-    // ★★★ [修复 2] 这里构造 JSON 时补上 staff_status ★★★
     Ok(Json(UserDetail {
         id: user_id,
         email: payload.email,
@@ -213,32 +186,28 @@ pub async fn create_hq_user(
         date_of_birth: payload.date_of_birth,
         address: payload.address,
         is_active: true,
-        
-        staff_status: Some("active".to_string()), // 默认创建就是在职
-
-        base_name: None, 
-        base_id: final_base_id, 
+        staff_status: Some("active".to_string()),
+        base_name: None,
+        base_id: final_base_id,
         role_name: Some(final_role_key),
         created_at: chrono::Utc::now(),
         initial_password: Some(plain_password),
-        skills: None, 
+        skills: None,
         is_teaching_now: Some(false),
     }))
 }
 
-// ... Update 相关的函数已经是对的，保持原样即可 ...
 pub async fn update_user_status_handler(
     State(state): State<AppState>,
     claims: Claims,
     axum::extract::Path(user_id): axum::extract::Path<Uuid>,
     Json(payload): Json<UpdateStatusPayload>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    
+) -> AppResult<Json<serde_json::Value>> {
     let is_hq_admin = claims.roles.contains(&"role.hq.admin".to_string());
     let is_base_admin = claims.roles.contains(&"role.base.admin".to_string());
 
     if !is_hq_admin && !is_base_admin {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("hq.admin or base.admin required".to_string()));
     }
 
     let result = sqlx::query(
@@ -248,14 +217,10 @@ pub async fn update_user_status_handler(
     .bind(user_id)
     .bind(claims.hq_id)
     .execute(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to update user status: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     if result.rows_affected() == 0 {
-        return Err(StatusCode::NOT_FOUND);
+        return Err(AppError::NotFound("user not found".to_string()));
     }
 
     Ok(Json(serde_json::json!({ "success": true })))
@@ -266,25 +231,24 @@ pub async fn update_user_handler(
     claims: Claims,
     axum::extract::Path(user_id): axum::extract::Path<Uuid>,
     Json(payload): Json<UpdateUserPayload>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    
-    let mut tx = state.db_pool.begin().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+) -> AppResult<Json<serde_json::Value>> {
+    let mut tx = state.db_pool.begin().await?;
 
     let new_is_active = if let Some(status) = &payload.staff_status {
         match status.as_str() {
-            "resigned" => Some(false), 
-            "active" => Some(true),    
-            _ => None,                 
+            "resigned" => Some(false),
+            "active" => Some(true),
+            _ => None,
         }
     } else {
         None
     };
 
     if payload.full_name.is_some() || payload.phone_number.is_some() || payload.staff_status.is_some() {
-        let _ = sqlx::query(
+        sqlx::query(
             r#"
-            UPDATE users 
-            SET 
+            UPDATE users
+            SET
                 full_name = COALESCE($1, full_name),
                 phone_number = COALESCE($2, phone_number),
                 staff_status = COALESCE($3::staff_status, staff_status),
@@ -299,39 +263,32 @@ pub async fn update_user_handler(
         .bind(user_id)
         .bind(claims.hq_id)
         .execute(&mut *tx)
-        .await
-        .map_err(|e| {
-            tracing::error!("Update user failed: {}", e);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+        .await?;
     }
 
     if let Some(new_role_key) = &payload.role_key {
         let role_id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM roles WHERE name_key = $1")
             .bind(new_role_key)
             .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-            .ok_or(StatusCode::BAD_REQUEST)?;
+            .await?
+            .ok_or_else(|| AppError::BadRequest(format!("role '{}' not found", new_role_key)))?;
 
         let result = sqlx::query("UPDATE user_roles SET role_id = $1 WHERE user_id = $2")
             .bind(role_id)
             .bind(user_id)
             .execute(&mut *tx)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-            
+            .await?;
+
         if result.rows_affected() == 0 {
-             let _ = sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)")
+            sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)")
                 .bind(user_id)
                 .bind(role_id)
                 .execute(&mut *tx)
-                .await
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                .await?;
         }
     }
 
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit().await?;
 
     Ok(Json(serde_json::json!({ "success": true })))
 }

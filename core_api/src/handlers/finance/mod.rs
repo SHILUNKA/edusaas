@@ -1,74 +1,95 @@
 /*
- * src/handlers/finance.rs
- * V25.6 - 编译修复版
- * 1. 修复 SubmitPaymentPayload 类型错误
- * 2. 修复 OrderType 枚举匹配错误
- * 3. 修复 Option 解包逻辑
+ * src/handlers/finance/mod.rs
+ * 职责: 收入/支出/支付流水管理 (P7: 迁移至 AppError)
  */
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
     Json,
 };
 use chrono::{Utc, Datelike};
 use uuid::Uuid;
-use sqlx::Row; // ✅ 添加Row trait导入
+use sqlx::Row;
 
-use super::AppState;
+use super::{AppError, AppResult, AppState};
 use crate::models::{
-    BaseRankingItem,
-    Claims,
-    CreateExpensePayload,
-    CreateOrderPayload,
-    Expense,
-    HqFinanceDashboardData,
-    OrderItem,
-    OrderType,
-    PaymentQuery,
-    SubmitPaymentProofPayload,
-    UpdateInvoiceStatusPayload,
-    UpdateOrderPayload,
+    BaseRankingItem, Claims, CreateExpensePayload, CreateOrderPayload, Expense,
+    HqFinanceDashboardData, OrderItem, OrderType, PaymentQuery,
+    SubmitPaymentProofPayload, UpdateInvoiceStatusPayload, UpdateOrderPayload,
 };
 
-// ==========================================
-// 1. 收入管理 (Orders)
-// ==========================================
+// ── 本地查询辅助结构 ─────────────────────────────────────────────────────────
 
-// POST /api/v1/finance/orders
+#[derive(sqlx::FromRow)]
+struct VerifyPaymentRecord {
+    order_id: Option<Uuid>,
+    amount_cents: i32,
+}
+
+#[derive(sqlx::FromRow)]
+struct UpdatedOrder {
+    id: Uuid,
+    status: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct PaymentRecordRow {
+    id: Uuid,
+    amount_cents: i32,
+    transaction_type: String,
+    channel: Option<String>,
+    status: String,
+    created_at: Option<chrono::DateTime<Utc>>,
+    payer_name: Option<String>,
+    proof_image_url: Option<String>,
+    order_no: Option<String>,
+    order_customer_name: Option<String>,
+    order_contact_name: Option<String>,
+    sales_name: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct OrderTypeRow {
+    type_: String,
+    customer_id: Option<Uuid>,
+}
+
+#[derive(sqlx::FromRow)]
+struct OrderItemRow {
+    name: String,
+    quantity: i32,
+    unit_price_cents: i32,
+}
+
+#[derive(sqlx::FromRow)]
+struct MembershipTierRow {
+    id: Uuid,
+    tier_type: String,
+    duration_days: Option<i32>,
+    usage_count: Option<i32>,
+}
+
+// ── 1. 收入管理 (Orders) ─────────────────────────────────────────────────────
+
 pub async fn create_income_order_handler(
     State(state): State<AppState>,
     claims: Claims,
     Json(payload): Json<CreateOrderPayload>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let base_id = claims.base_id.ok_or(StatusCode::FORBIDDEN)?;
+) -> AppResult<Json<serde_json::Value>> {
+    let base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
 
-    // 1. 生成订单号
     let base_code = sqlx::query_scalar::<_, Option<String>>("SELECT code FROM bases WHERE id = $1")
-        .bind(base_id)
-        .fetch_one(&state.db_pool)
-        .await
-        .unwrap_or_default()
+        .bind(base_id).fetch_one(&state.db_pool).await.unwrap_or_default()
         .unwrap_or("XXX".to_string());
 
-    // ★ 修复：使用 match 匹配枚举，解决 as_str() 报错
     let prefix = match payload.type_ {
         OrderType::B2b => "COR",
         OrderType::B2g => "GOV",
         _ => "RET",
     };
-    let order_no = format!(
-        "{}-{}-{}",
-        prefix,
-        base_code,
-        Utc::now().format("%y%m%d%H%M")
-    );
+    let order_no = format!("{}-{}-{}", prefix, base_code, Utc::now().format("%y%m%d%H%M"));
 
-    let mut tx = state.db_pool.begin().await.map_err(|e| {
-        tracing::error!("Begin tx failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    let mut tx = state.db_pool.begin().await?;
 
-    // 2. 计算金额
     let mut final_amount_cents = 0;
     if let Some(items) = &payload.items {
         for item in items {
@@ -78,292 +99,199 @@ pub async fn create_income_order_handler(
         final_amount_cents = (amount * 100.0) as i32;
     }
 
-    let sales_id = payload
-        .sales_id
-        .unwrap_or_else(|| Uuid::parse_str(&claims.sub).unwrap_or_default());
+    let sales_id = payload.sales_id.unwrap_or_else(|| Uuid::parse_str(&claims.sub).unwrap_or_default());
 
-    // 3. 插入主表
-    // ★ 修复：unwrap_or_else 现在可以正确工作，因为 models.rs 中定义为了 Option
     let order_id = sqlx::query_scalar::<_, Uuid>(
         r#"
-        INSERT INTO orders 
+        INSERT INTO orders
         (hq_id, base_id, order_no, type, total_amount_cents, customer_id, contact_name, event_date, sales_id, status, expected_attendees, contract_url, invoice_status)
         VALUES ($1, $2, $3, $4::order_type, $5, $6, $7, $8, $9, 'pending', $10, $11, 'unbilled')
         RETURNING id
         "#
     )
-    .bind(claims.hq_id)
-    .bind(base_id)
-    .bind(order_no)
-    .bind(&payload.type_) // sqlx 自动处理枚举
-    .bind(final_amount_cents)
-    .bind(payload.customer_id)
+    .bind(claims.hq_id).bind(base_id).bind(&order_no)
+    .bind(&payload.type_).bind(final_amount_cents).bind(payload.customer_id)
     .bind(&payload.contact_name)
     .bind(payload.event_date.unwrap_or_else(|| Utc::now().date_naive()))
-    .bind(sales_id)
-    .bind(payload.expected_attendees.unwrap_or(0))
+    .bind(sales_id).bind(payload.expected_attendees.unwrap_or(0))
     .bind(payload.contract_url)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|e| {
-        tracing::error!("Insert order failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .fetch_one(&mut *tx).await?;
 
-    // 4. 插入明细
     if let Some(items) = payload.items {
         for item in items {
             let unit_cents = (item.unit_price * 100.0) as i32;
             let total_cents = unit_cents * item.quantity;
-
             sqlx::query(
-                r#"
-                INSERT INTO order_items (order_id, name, quantity, unit_price_cents, total_price_cents)
-                VALUES ($1, $2, $3, $4, $5)
-                "#
+                "INSERT INTO order_items (order_id, name, quantity, unit_price_cents, total_price_cents) VALUES ($1, $2, $3, $4, $5)"
             )
-            .bind(order_id)
-            .bind(item.name)
-            .bind(item.quantity)
-            .bind(unit_cents)
-            .bind(total_cents)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| {
-                tracing::error!("Insert item failed: {}", e);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
+            .bind(order_id).bind(item.name).bind(item.quantity)
+            .bind(unit_cents).bind(total_cents)
+            .execute(&mut *tx).await?;
         }
     }
 
-    tx.commit().await.map_err(|e| {
-        tracing::error!("Commit tx failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-
-    Ok(Json(
-        serde_json::json!({ "success": true, "order_id": order_id }),
-    ))
+    tx.commit().await?;
+    Ok(Json(serde_json::json!({ "success": true, "order_id": order_id })))
 }
 
-// GET /api/v1/finance/orders
 pub async fn get_income_orders_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<Vec<crate::models::OrderDetail>>, StatusCode> {
-    let base_id = claims.base_id.ok_or(StatusCode::FORBIDDEN)?;
+) -> AppResult<Json<Vec<crate::models::OrderDetail>>> {
+    let base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
 
     let orders = sqlx::query_as::<_, crate::models::OrderDetail>(
         r#"
-        SELECT 
-            o.id, 
-            o.order_no, 
-            o.type::TEXT as "type_", 
+        SELECT
+            o.id,
+            o.order_no,
+            o.type::TEXT as "type_",
             o.status::TEXT as status,
-            c.name as customer_name, 
-            o.contact_name, 
+            c.name as customer_name,
+            o.contact_name,
             o.event_date,
-            COALESCE(o.expected_attendees, 0) as expected_attendees, 
-            o.total_amount_cents, 
-            o.paid_amount_cents, 
+            COALESCE(o.expected_attendees, 0) as expected_attendees,
+            o.total_amount_cents,
+            o.paid_amount_cents,
             o.created_at,
-            CASE 
+            CASE
                 WHEN o.status = 'paid' THEN 'paid'
                 WHEN o.paid_amount_cents > 0 THEN 'partial'
                 ELSE 'unpaid'
             END as payment_status,
-            
-            -- ★★★ 必需补全这三行，否则报错 500 ★★★
             u.full_name as sales_name,
             o.invoice_status,
             o.contract_url,
             o.invoice_no,
             o.invoice_url
-
         FROM orders o
         LEFT JOIN customers c ON o.customer_id = c.id
-        LEFT JOIN users u ON o.sales_id = u.id  -- ★ 记得关联用户表查销售名
+        LEFT JOIN users u ON o.sales_id = u.id
         WHERE o.base_id = $1
         ORDER BY o.created_at DESC
         LIMIT 50
         "#
     )
-    .bind(base_id)
-    .fetch_all(&state.db_pool)
-    .await
-    .map_err(|e| {
-        // 建议加上这行日志，方便以后看报错详情
-        tracing::error!("Get orders failed: {}", e); 
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .bind(base_id).fetch_all(&state.db_pool).await?;
 
     Ok(Json(orders))
 }
 
-// GET /api/v1/finance/orders/:id/items
 pub async fn get_order_items_handler(
     State(state): State<AppState>,
     Path(order_id): Path<Uuid>,
-) -> Result<Json<Vec<OrderItem>>, StatusCode> {
+) -> AppResult<Json<Vec<OrderItem>>> {
     let items = sqlx::query_as::<_, OrderItem>(
         "SELECT id, name, quantity, unit_price_cents, total_price_cents FROM order_items WHERE order_id = $1"
     )
-    .bind(order_id)
-    .fetch_all(&state.db_pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
+    .bind(order_id).fetch_all(&state.db_pool).await?;
     Ok(Json(items))
 }
 
-// PUT /api/v1/finance/orders/:id/invoice
 pub async fn update_invoice_status_handler(
     State(state): State<AppState>,
     Path(order_id): Path<Uuid>,
     Json(payload): Json<UpdateInvoiceStatusPayload>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
+) -> AppResult<Json<serde_json::Value>> {
     sqlx::query("UPDATE orders SET invoice_status = $1, invoice_no = $2, invoice_url = $3 WHERE id = $4")
-        .bind(payload.status)
-        .bind(payload.invoice_no)
-        .bind(payload.invoice_url)
-        .bind(order_id)
-        .execute(&state.db_pool)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .bind(payload.status).bind(payload.invoice_no).bind(payload.invoice_url).bind(order_id)
+        .execute(&state.db_pool).await?;
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
-// PUT /api/v1/finance/orders/:id
 pub async fn update_income_order_handler(
     State(state): State<AppState>,
     claims: Claims,
     Path(order_id): Path<Uuid>,
     Json(payload): Json<UpdateOrderPayload>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let base_id = claims.base_id.ok_or(StatusCode::FORBIDDEN)?;
+) -> AppResult<Json<serde_json::Value>> {
+    let base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
     let amount_cents = payload.total_amount.map(|v| (v * 100.0) as i32);
 
-    sqlx::query!(
+    sqlx::query(
         r#"
-        UPDATE orders SET 
-            event_date = COALESCE($1, event_date), 
-            expected_attendees = COALESCE($2, expected_attendees), 
-            total_amount_cents = COALESCE($3, total_amount_cents) 
+        UPDATE orders SET
+            event_date = COALESCE($1, event_date),
+            expected_attendees = COALESCE($2, expected_attendees),
+            total_amount_cents = COALESCE($3, total_amount_cents)
         WHERE id = $4 AND base_id = $5 AND paid_amount_cents = 0
         "#,
-        payload.event_date,
-        payload.expected_attendees,
-        amount_cents,
-        order_id,
-        base_id
     )
-    .execute(&state.db_pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .bind(payload.event_date).bind(payload.expected_attendees)
+    .bind(amount_cents).bind(order_id).bind(base_id)
+    .execute(&state.db_pool).await?;
 
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
-// PUT /api/v1/finance/orders/:id/cancel
 pub async fn cancel_income_order_handler(
     State(state): State<AppState>,
     claims: Claims,
     Path(order_id): Path<Uuid>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let base_id = claims.base_id.ok_or(StatusCode::FORBIDDEN)?;
+) -> AppResult<Json<serde_json::Value>> {
+    let base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
 
-    let result = sqlx::query!(
-        "UPDATE orders SET status='cancelled' WHERE id=$1 AND base_id=$2 AND paid_amount_cents=0",
-        order_id,
-        base_id
+    let result = sqlx::query(
+        "UPDATE orders SET status='cancelled' WHERE id=$1 AND base_id=$2 AND paid_amount_cents=0"
     )
-    .execute(&state.db_pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .bind(order_id).bind(base_id).execute(&state.db_pool).await?;
 
     if result.rows_affected() == 0 {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(AppError::BadRequest("order cannot be cancelled (already paid or not found)".to_string()));
     }
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
-// ==========================================
-// 2. 支出与流水 (Expenses & Payments)
-// ==========================================
+// ── 2. 支出与流水 ────────────────────────────────────────────────────────────
 
-// POST /api/v1/finance/payments (提交凭证)
 pub async fn submit_payment_proof_handler(
     State(state): State<AppState>,
     claims: Claims,
-    Json(payload): Json<SubmitPaymentProofPayload>, // ★ 修复：使用正确的 Struct
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let base_id = claims.base_id.ok_or(StatusCode::FORBIDDEN)?;
+    Json(payload): Json<SubmitPaymentProofPayload>,
+) -> AppResult<Json<serde_json::Value>> {
+    let base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
     let amount_cents = (payload.amount * 100.0) as i32;
 
-    sqlx::query!(
+    sqlx::query(
         r#"
-        INSERT INTO finance_payment_records 
+        INSERT INTO finance_payment_records
         (hq_id, base_id, order_id, transaction_type, channel, amount_cents, payer_name, proof_image_url, status, created_at)
         VALUES ($1, $2, $3, 'INCOME', $4, $5, $6, $7, 'PENDING', NOW())
         "#,
-        claims.hq_id,
-        base_id,
-        payload.order_id,
-        payload.channel,
-        amount_cents,
-        payload.payer_name,
-        payload.proof_url
     )
-    .execute(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Submit payment failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .bind(claims.hq_id).bind(base_id).bind(payload.order_id)
+    .bind(&payload.channel).bind(amount_cents).bind(&payload.payer_name).bind(&payload.proof_url)
+    .execute(&state.db_pool).await?;
 
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
-
-// GET /api/v1/finance/payments
-// 获取待确认流水 (关联订单、客户、销售信息)
 pub async fn get_payment_records_handler(
     State(state): State<AppState>,
     claims: Claims,
     Query(params): Query<PaymentQuery>,
-) -> Result<Json<Vec<serde_json::Value>>, StatusCode> {
-    // ✅ Allow HQ admins and HQ finance roles
+) -> AppResult<Json<Vec<serde_json::Value>>> {
     let is_hq_admin = claims.roles.iter().any(|r| r == "role.hq.admin" || r == "role.hq.finance");
-    
-    // Determine base filter
-    let base_filter = if is_hq_admin {
-        None // HQ admin/finance can see all payments
-    } else {
-        claims.base_id // Base user can only see their own base's payments
-    };
-    
+    let base_filter = if is_hq_admin { None } else { claims.base_id };
     if !is_hq_admin && base_filter.is_none() {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("access denied".to_string()));
     }
 
-    let status_filter = params.status;
-
-    // Unified query with optional base_id filter
-    let records = sqlx::query!(
+    let records = sqlx::query_as::<_, PaymentRecordRow>(
         r#"
-        SELECT 
+        SELECT
             r.id,
             r.amount_cents,
             r.transaction_type,
             r.channel,
             r.status,
             r.created_at,
-            r.payer_name as "payer_name?",           
-            r.proof_image_url as "proof_image_url?", 
-            o.order_no as "order_no?",
-            c.name as "order_customer_name?",
-            o.contact_name as "order_contact_name?",
-            u.full_name as "sales_name?"
+            r.payer_name,
+            r.proof_image_url,
+            o.order_no,
+            c.name as order_customer_name,
+            o.contact_name as order_contact_name,
+            u.full_name as sales_name
         FROM finance_payment_records r
         LEFT JOIN orders o ON r.order_id = o.id
         LEFT JOIN customers c ON o.customer_id = c.id
@@ -373,17 +301,10 @@ pub async fn get_payment_records_handler(
         ORDER BY r.created_at DESC
         LIMIT 100
         "#,
-        base_filter,
-        status_filter
     )
-    .fetch_all(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Fetch audit records failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .bind(base_filter).bind(params.status)
+    .fetch_all(&state.db_pool).await?;
 
-    // 转换 JSON
     let response = records.into_iter().map(|r| {
         serde_json::json!({
             "id": r.id,
@@ -391,20 +312,13 @@ pub async fn get_payment_records_handler(
             "type": r.transaction_type,
             "channel": r.channel,
             "status": r.status,
-            // 格式化时间 - add explicit type annotation
-            "created_at": r.created_at.map(|dt: chrono::DateTime<chrono::Utc>| dt.to_rfc3339()).unwrap_or_default(),
-            
-            // 基础信息
+            "created_at": r.created_at.map(|dt| dt.to_rfc3339()).unwrap_or_default(),
             "payer_name": r.payer_name.unwrap_or_default(),
-            "proof_url": r.proof_image_url, // 确保字段名与前端一致
-            "sales_name": r.sales_name.unwrap_or("未知销售".to_string()), // ★ 返回销售名
-            
-            // 嵌套订单信息 (用于前端显示关联订单/客户)
+            "proof_url": r.proof_image_url,
+            "sales_name": r.sales_name.unwrap_or("未知销售".to_string()),
             "order": {
                 "order_no": r.order_no.unwrap_or_default(),
-                "customer": r.order_customer_name
-                    .or(r.order_contact_name)
-                    .unwrap_or("未知客户".to_string())
+                "customer": r.order_customer_name.or(r.order_contact_name).unwrap_or("未知客户".to_string())
             }
         })
     }).collect();
@@ -412,149 +326,102 @@ pub async fn get_payment_records_handler(
     Ok(Json(response))
 }
 
-// PUT /api/v1/finance/payments/:id/verify
 pub async fn verify_payment_handler(
     State(state): State<AppState>,
     claims: Claims,
     Path(record_id): Path<Uuid>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    // 开启事务
-    let mut tx = state.db_pool.begin().await.map_err(|e| {
-        tracing::error!("Failed to begin transaction: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+) -> AppResult<Json<serde_json::Value>> {
+    let mut tx = state.db_pool.begin().await?;
 
-    // 1. 更新流水状态 (PENDING -> VERIFIED)
-    // 记录谁审核的 (verified_by) 和审核时间
-    let record = sqlx::query!(
+    let record = sqlx::query_as::<_, VerifyPaymentRecord>(
         r#"
-        UPDATE finance_payment_records 
-        SET 
-            status = 'VERIFIED', 
-            verified_at = NOW(), 
-            verified_by = $1 
-        WHERE id = $2 
+        UPDATE finance_payment_records
+        SET status = 'VERIFIED', verified_at = NOW(), verified_by = $1
+        WHERE id = $2
         RETURNING order_id, amount_cents
         "#,
-        Uuid::parse_str(&claims.sub).unwrap_or_default(),
-        record_id
     )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|_| StatusCode::NOT_FOUND)?;
+    .bind(Uuid::parse_str(&claims.sub).unwrap_or_default()).bind(record_id)
+    .fetch_optional(&mut *tx).await?
+    .ok_or_else(|| AppError::NotFound("payment record not found".to_string()))?;
 
-    // 2. 更新订单已付金额 & 状态
-    // 使用 RETURNING status 获取更新后的最新状态
-    let updated_order = sqlx::query!(
+    let updated_order = sqlx::query_as::<_, UpdatedOrder>(
         r#"
-        UPDATE orders 
-        SET 
+        UPDATE orders
+        SET
             paid_amount_cents = paid_amount_cents + $1,
-            status = CASE 
-                WHEN (paid_amount_cents + $1) >= total_amount_cents THEN 'paid'::order_status 
-                ELSE status 
+            status = CASE
+                WHEN (paid_amount_cents + $1) >= total_amount_cents THEN 'paid'::order_status
+                ELSE status
             END,
             updated_at = NOW()
         WHERE id = $2
         RETURNING id, status::TEXT as status
         "#,
-        record.amount_cents,
-        record.order_id
     )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to update order status: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .bind(record.amount_cents).bind(record.order_id)
+    .fetch_optional(&mut *tx).await?
+    .ok_or_else(|| AppError::Internal("order not found for payment record".to_string()))?;
 
-    // 3. 核心业务闭环：如果订单刚刚变为 'paid'，触发交付逻辑
-    if updated_order.status == Some("paid".to_string()) {
+    if updated_order.status.as_deref() == Some("paid") {
         tracing::info!(">>> 订单 {} 已付清，开始执行自动交付...", updated_order.id);
         fulfill_order(&mut tx, updated_order.id).await?;
     }
 
-    // 提交事务
-    tx.commit().await.map_err(|e| {
-        tracing::error!("Transaction commit failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-
+    tx.commit().await?;
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
-// POST /api/v1/finance/expenses
 pub async fn create_expense_handler(
     State(state): State<AppState>,
     claims: Claims,
     Json(payload): Json<CreateExpensePayload>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let base_id = claims.base_id.ok_or(StatusCode::FORBIDDEN)?;
+) -> AppResult<Json<serde_json::Value>> {
+    let base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
     let amount_cents = (payload.amount * 100.0) as i32;
 
     sqlx::query(
-        r#"
-        INSERT INTO expenses (hq_id, base_id, category, amount_cents, description, expense_date, created_by, proof_image_url, status)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
-        "#
+        "INSERT INTO expenses (hq_id, base_id, category, amount_cents, description, expense_date, created_by, proof_image_url, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')"
     )
-    .bind(claims.hq_id)
-    .bind(base_id)
-    .bind(payload.category)
-    .bind(amount_cents)
-    .bind(payload.description)
-    .bind(payload.date)
-    .bind(Uuid::parse_str(&claims.sub).unwrap_or_default())
-    .bind(payload.proof_url)
-    .execute(&state.db_pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .bind(claims.hq_id).bind(base_id).bind(payload.category)
+    .bind(amount_cents).bind(payload.description).bind(payload.date)
+    .bind(Uuid::parse_str(&claims.sub).unwrap_or_default()).bind(payload.proof_url)
+    .execute(&state.db_pool).await?;
 
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
-// GET /api/v1/finance/expenses
 pub async fn get_expenses_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<Vec<Expense>>, StatusCode> {
-    let base_id = claims.base_id.ok_or(StatusCode::FORBIDDEN)?;
+) -> AppResult<Json<Vec<Expense>>> {
+    let base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
     let expenses = sqlx::query_as::<_, Expense>(
         "SELECT id, base_id, category, amount_cents, description, expense_date, created_at, proof_image_url, status FROM expenses WHERE base_id = $1 ORDER BY expense_date DESC LIMIT 100"
     )
-    .bind(base_id)
-    .fetch_all(&state.db_pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .bind(base_id).fetch_all(&state.db_pool).await?;
     Ok(Json(expenses))
 }
 
-// ✅ Finance Dashboard Query Parameters
 #[derive(serde::Deserialize)]
 pub struct FinanceDashboardQuery {
-    pub mode: Option<String>,      // "year" | "quarter" | "month" | "custom"
+    pub mode: Option<String>,
     pub year: Option<i32>,
-    pub quarter: Option<i32>,      // 1-4
-    pub month: Option<i32>,        // 1-12
-    pub start: Option<String>,     // YYYY-MM-DD
-    pub end: Option<String>,       // YYYY-MM-DD
+    pub quarter: Option<i32>,
+    pub month: Option<i32>,
+    pub start: Option<String>,
+    pub end: Option<String>,
 }
 
-// GET /api/v1/hq/finance/dashboard
 pub async fn get_hq_finance_dashboard_handler(
     State(state): State<AppState>,
     claims: Claims,
-    Query(params): Query<FinanceDashboardQuery>, // ✅ 使用新的查询结构
-) -> Result<Json<HqFinanceDashboardData>, StatusCode> {
-    let is_hq = claims
-        .roles
-        .iter()
-        .any(|r| r == "role.hq.admin" || r == "role.hq.finance");
-    if !is_hq {
-        return Err(StatusCode::FORBIDDEN);
+    Query(params): Query<FinanceDashboardQuery>,
+) -> AppResult<Json<HqFinanceDashboardData>> {
+    if !claims.roles.iter().any(|r| r == "role.hq.admin" || r == "role.hq.finance") {
+        return Err(AppError::Forbidden("hq.admin or hq.finance required".to_string()));
     }
 
-    // ✅ 动态构建时间条件
     let time_condition = match params.mode.as_deref() {
         Some("year") => {
             let year = params.year.unwrap_or_else(|| chrono::Utc::now().year());
@@ -563,18 +430,12 @@ pub async fn get_hq_finance_dashboard_handler(
         Some("quarter") => {
             let year = params.year.unwrap_or_else(|| chrono::Utc::now().year());
             let quarter = params.quarter.unwrap_or(1);
-            format!(
-                "EXTRACT(YEAR FROM created_at) = {} AND EXTRACT(QUARTER FROM created_at) = {}",
-                year, quarter
-            )
+            format!("EXTRACT(YEAR FROM created_at) = {} AND EXTRACT(QUARTER FROM created_at) = {}", year, quarter)
         },
         Some("month") => {
             let year = params.year.unwrap_or_else(|| chrono::Utc::now().year());
             let month = params.month.unwrap_or_else(|| chrono::Utc::now().month() as i32);
-            format!(
-                "EXTRACT(YEAR FROM created_at) = {} AND EXTRACT(MONTH FROM created_at) = {}",
-                year, month
-            )
+            format!("EXTRACT(YEAR FROM created_at) = {} AND EXTRACT(MONTH FROM created_at) = {}", year, month)
         },
         Some("custom") => {
             let start = params.start.as_deref().unwrap_or("2026-01-01");
@@ -584,62 +445,43 @@ pub async fn get_hq_finance_dashboard_handler(
         _ => "created_at >= date_trunc('month', CURRENT_DATE)".to_string(),
     };
 
-    let month_cash_in = sqlx::query_scalar!(
+    let month_cash_in: i64 = sqlx::query_scalar::<_, i64>(
         "SELECT COALESCE(SUM(amount_cents), 0) FROM finance_payment_records WHERE transaction_type = 'INCOME' AND status = 'VERIFIED' AND created_at >= date_trunc('month', CURRENT_DATE)"
-    ).fetch_one(&state.db_pool).await.unwrap_or(Some(0)).unwrap_or(0) as i64;
+    ).fetch_one(&state.db_pool).await.unwrap_or(0);
 
-    // ✅ 新增：昨日实收 (用于小程序昨日快报)
-    let yesterday_cash_in = sqlx::query_scalar!(
+    let yesterday_cash_in: i64 = sqlx::query_scalar::<_, i64>(
         "SELECT COALESCE(SUM(amount_cents), 0) FROM finance_payment_records WHERE transaction_type = 'INCOME' AND status = 'VERIFIED' AND created_at >= CURRENT_DATE - INTERVAL '1 day' AND created_at < CURRENT_DATE"
-    ).fetch_one(&state.db_pool).await.unwrap_or(Some(0)).unwrap_or(0) as i64;
+    ).fetch_one(&state.db_pool).await.unwrap_or(0);
 
-    let month_cost = 0; 
+    let month_cost = 0;
     let month_revenue = (month_cash_in as f64 * 0.85) as i64;
-    
-    // ✅ 新增：昨日营收 (确认消课)
     let yesterday_revenue = (yesterday_cash_in as f64 * 0.82) as i64;
-
     let total_prepaid_pool = 125800000;
 
-    // ✅ 新增：资产概览数据
-    let (asset_count, asset_value) = match sqlx::query!(
-        "SELECT COUNT(*) as count, COALESCE(SUM(price_in_cents), 0) as total_value FROM assets WHERE hq_id = $1",
-        claims.hq_id
-    ).fetch_one(&state.db_pool).await {
-        Ok(row) => (row.count.unwrap_or(0), row.total_value.unwrap_or(0)),
-        Err(_) => (0, 0),
-    };
+    #[derive(sqlx::FromRow)]
+    struct AssetStats { count: Option<i64>, total_value: Option<i64> }
+
+    let asset_stats = sqlx::query_as::<_, AssetStats>(
+        "SELECT COUNT(*) as count, COALESCE(SUM(price_in_cents), 0) as total_value FROM assets WHERE hq_id = $1"
+    )
+    .bind(claims.hq_id).fetch_optional(&state.db_pool).await.unwrap_or(None);
+
+    let (asset_count, asset_value) = asset_stats.map(|r| (r.count.unwrap_or(0), r.total_value.unwrap_or(0))).unwrap_or((0, 0));
 
     let rankings = sqlx::query_as::<_, BaseRankingItem>(
         "SELECT b.id as base_id, b.name as base_name, COALESCE(SUM(r.amount_cents), 0) as total_income FROM bases b LEFT JOIN finance_payment_records r ON b.id = r.base_id AND r.status = 'VERIFIED' GROUP BY b.id, b.name ORDER BY total_income DESC LIMIT 5"
-    ).fetch_all(&state.db_pool).await.unwrap_or(vec![]);
+    ).bind(claims.hq_id).fetch_all(&state.db_pool).await.unwrap_or_default();
 
-    let rankings_with_margin = rankings
-        .into_iter()
-        .map(|mut item| {
-            item.profit_margin = 0.25;
-            item
-        })
-        .collect();
+    let rankings_with_margin = rankings.into_iter().map(|mut item| { item.profit_margin = 0.25; item }).collect();
 
-    // ✅ 查询收入构成（使用动态时间条件）
     let query_str = format!(
-        "SELECT type as order_type, SUM(total_amount_cents) as total 
-         FROM orders 
-         WHERE status IN ('paid', 'completed') AND {} 
-         GROUP BY type 
-         ORDER BY 2 DESC",
+        "SELECT type as order_type, SUM(total_amount_cents) as total FROM orders WHERE status IN ('paid', 'completed') AND {} GROUP BY type ORDER BY 2 DESC",
         time_condition
     );
 
-    let income_rows = sqlx::query(&query_str)
-        .fetch_all(&state.db_pool)
-        .await
-        .unwrap_or_default();
+    let income_rows = sqlx::query(&query_str).fetch_all(&state.db_pool).await.unwrap_or_default();
 
-    let total_income: i64 = income_rows.iter().map(|r| {
-        r.try_get::<i64, _>("total").unwrap_or(0)
-    }).sum();
+    let total_income: i64 = income_rows.iter().map(|r| r.try_get::<i64, _>("total").unwrap_or(0)).sum();
 
     let income_composition: Vec<crate::models::CompositionItem> = if total_income > 0 {
         income_rows.iter().map(|row| {
@@ -652,15 +494,9 @@ pub async fn get_hq_finance_dashboard_handler(
                 "b2g" => ("政务/党建", "#f59e0b"),
                 _ => ("其他", "#9ca3af"),
             };
-            crate::models::CompositionItem {
-                name: name.to_string(),
-                value: (percentage * 10.0).round() / 10.0,
-                color: color.to_string(),
-            }
+            crate::models::CompositionItem { name: name.to_string(), value: (percentage * 10.0).round() / 10.0, color: color.to_string() }
         }).collect()
-    } else {
-        vec![]
-    };
+    } else { vec![] };
 
     Ok(Json(HqFinanceDashboardData {
         total_prepaid_pool,
@@ -693,114 +529,55 @@ pub struct BaseFinanceDashboard {
 pub async fn get_base_finance_dashboard_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<BaseFinanceDashboard>, (StatusCode, String)> {
-    let base_id = claims.base_id.ok_or((StatusCode::FORBIDDEN, "No Base ID".to_string()))?;
+) -> AppResult<Json<BaseFinanceDashboard>> {
+    let base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
 
-    // 1. Today Income (SUM returns Option<i64>)
-    let today_income = sqlx::query_scalar!(
-        "SELECT COALESCE(SUM(amount_cents), 0) FROM finance_payment_records WHERE base_id = $1 AND transaction_type = 'INCOME' AND status = 'VERIFIED' AND created_at >= CURRENT_DATE",
-        base_id
-    )
-    .fetch_one(&state.db_pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .unwrap_or(0); 
+    let today_income: i64 = sqlx::query_scalar::<_, i64>(
+        "SELECT COALESCE(SUM(amount_cents), 0) FROM finance_payment_records WHERE base_id = $1 AND transaction_type = 'INCOME' AND status = 'VERIFIED' AND created_at >= CURRENT_DATE"
+    ).bind(base_id).fetch_one(&state.db_pool).await.unwrap_or(0);
 
-    // 2. Today Expense
-    // Use created_at as proxy for "processed time" if updated_at is missing. Or use expense_date.
-    let today_expense = sqlx::query_scalar!(
-        "SELECT COALESCE(SUM(amount_cents), 0) FROM expenses WHERE base_id = $1 AND status = 'approved' AND created_at >= CURRENT_DATE",
-         base_id
-    )
-    .fetch_one(&state.db_pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .unwrap_or(0);
+    let today_expense: i64 = sqlx::query_scalar::<_, i64>(
+        "SELECT COALESCE(SUM(amount_cents), 0) FROM expenses WHERE base_id = $1 AND status = 'approved' AND created_at >= CURRENT_DATE"
+    ).bind(base_id).fetch_one(&state.db_pool).await.unwrap_or(0);
 
-    // 3. Pending Incomes (COUNT)
-    // COUNT(*) is bigint NOT NULL. So it returns i64.
-    let pending_incomes = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM finance_payment_records WHERE base_id = $1 AND transaction_type = 'INCOME' AND status = 'PENDING'",
-        base_id
-    )
-    .fetch_one(&state.db_pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .unwrap_or(0); // Handle Option if inferred, or just 0
+    let pending_incomes: i64 = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM finance_payment_records WHERE base_id = $1 AND transaction_type = 'INCOME' AND status = 'PENDING'"
+    ).bind(base_id).fetch_one(&state.db_pool).await.unwrap_or(0);
 
-    // 4. Pending Expenses (COUNT)
-    let pending_expenses = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM expenses WHERE base_id = $1 AND status = 'approved'",
-        base_id
-    )
-    .fetch_one(&state.db_pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .unwrap_or(0);
+    let pending_expenses: i64 = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM expenses WHERE base_id = $1 AND status = 'approved'"
+    ).bind(base_id).fetch_one(&state.db_pool).await.unwrap_or(0);
 
-    Ok(Json(BaseFinanceDashboard {
-        today_income_cents: today_income,
-        today_expense_cents: today_expense,
-        pending_incomes,
-        pending_expenses,
-    }))
+    Ok(Json(BaseFinanceDashboard { today_income_cents: today_income, today_expense_cents: today_expense, pending_incomes, pending_expenses }))
 }
 
-// --- 内部辅助函数：订单交付逻辑 (库存扣减/权益发放) ---
-async fn fulfill_order(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    order_id: Uuid,
-) -> Result<(), StatusCode> {
-    
-    // A. 获取订单类型和客户信息
-    // ★★★ 修复 1: 使用 "type_!" 强制非空重命名，避开 Rust 关键字 type
-    let order = sqlx::query!(
-        r#"SELECT type::TEXT as "type_!", customer_id FROM orders WHERE id = $1"#,
-        order_id
+async fn fulfill_order(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, order_id: Uuid) -> AppResult<()> {
+    let order = sqlx::query_as::<_, OrderTypeRow>(
+        r#"SELECT type::TEXT as type_, customer_id FROM orders WHERE id = $1"#,
     )
-    .fetch_one(&mut **tx) // ★★★ 修复 2: 使用 &mut **tx (解引用到 PgConnection)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to fetch order type: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .bind(order_id).fetch_optional(&mut **tx).await?
+    .ok_or_else(|| AppError::Internal(format!("order {} not found in fulfill_order", order_id)))?;
 
-    // B. 获取订单明细
-    // 注意：必须先执行第一步创建 order_items 表，否则这里会编译报错
-    let items = sqlx::query!(
-        "SELECT name, quantity, unit_price_cents FROM order_items WHERE order_id = $1",
-        order_id
+    let items = sqlx::query_as::<_, OrderItemRow>(
+        "SELECT name, quantity, unit_price_cents FROM order_items WHERE order_id = $1"
     )
-    .fetch_all(&mut **tx) // ★★★ 修复 3: 同样使用 &mut **tx
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to fetch items: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .bind(order_id).fetch_all(&mut **tx).await?;
 
-    // Get hq_id for this order (needed for membership creation)
-    let hq_id_opt: Option<Uuid> = sqlx::query_scalar::<_, Uuid>(
+    let hq_id: Option<Uuid> = sqlx::query_scalar::<_, Uuid>(
         "SELECT b.hq_id FROM orders o JOIN bases b ON o.base_id = b.id WHERE o.id = $1"
     )
-    .bind(order_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .unwrap_or(None);
+    .bind(order_id).fetch_optional(&mut **tx).await.unwrap_or(None);
 
-    // C. 根据业务类型分发逻辑
     match order.type_.as_str() {
-        // --- 场景 1: B2C 个人业务 ---
         "b2c" => {
-            if let (Some(customer_id), Some(hq_id)) = (order.customer_id, hq_id_opt) {
+            if let (Some(customer_id), Some(hq_id)) = (order.customer_id, hq_id) {
                 for item in &items {
-                    let tier_result = sqlx::query!(
-                        r#"SELECT id, tier_type::TEXT as "tier_type!", duration_days, usage_count
+                    let tier_result = sqlx::query_as::<_, MembershipTierRow>(
+                        r#"SELECT id, tier_type::TEXT as tier_type, duration_days, usage_count
                            FROM membership_tiers WHERE name_key = $1 AND hq_id = $2 LIMIT 1"#,
-                        item.name,
-                        hq_id,
                     )
-                    .fetch_optional(&mut **tx)
-                    .await;
+                    .bind(&item.name).bind(hq_id)
+                    .fetch_optional(&mut **tx).await;
 
                     if let Ok(Some(tier)) = tier_result {
                         let (expiry_date, remaining_uses): (Option<chrono::DateTime<Utc>>, Option<i32>) =
@@ -811,15 +588,14 @@ async fn fulfill_order(
                                 (None, tier.usage_count)
                             };
 
-                        if let Err(e) = sqlx::query!(
+                        if let Err(e) = sqlx::query(
                             r#"INSERT INTO customer_memberships
                                (customer_id, tier_id, hq_id, start_date, expiry_date, remaining_uses, is_active)
                                VALUES ($1, $2, $3, NOW(), $4, $5, true)"#,
-                            customer_id, tier.id, hq_id, expiry_date, remaining_uses,
                         )
-                        .execute(&mut **tx)
-                        .await
-                        {
+                        .bind(customer_id).bind(tier.id).bind(hq_id)
+                        .bind(expiry_date).bind(remaining_uses)
+                        .execute(&mut **tx).await {
                             tracing::error!("Failed to create customer_membership: {}", e);
                         } else {
                             tracing::info!(">>> [交付-B2C] 创建会员记录: customer={:?}, tier={}", customer_id, tier.tier_type);
@@ -828,26 +604,17 @@ async fn fulfill_order(
                 }
             }
         },
-
-        // --- 场景 2: B2B/B2G 团单业务 ---
         "b2b" | "b2g" => {
             for item in items {
                 tracing::info!(">>> [交付-B2B] 扣减库存: 商品={}, 数量={}", item.name, item.quantity);
             }
         },
-
-        _ => {
-            tracing::warn!(">>> 未知的订单类型，跳过交付逻辑: {}", order.type_);
-        }
+        _ => tracing::warn!(">>> 未知的订单类型，跳过交付逻辑: {}", order.type_),
     }
 
     Ok(())
 }
 
-
-// ==========================================
-// Track A: WeChat Pay Integration —— 已抽离到 wechat_pay 子模块
-// ==========================================
 mod wechat_pay;
 pub use wechat_pay::*;
 

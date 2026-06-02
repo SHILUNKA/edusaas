@@ -1,54 +1,49 @@
+/*
+ * src/handlers/qrcode.rs
+ * 职责: 防伪二维码管理 (P7: 迁移至 AppError)
+ */
 use axum::{
-    extract::{Path, State, Json, Query}, // ★ 引入 Query 提取器
-    http::{StatusCode, header},
-    response::{IntoResponse},
+    extract::{Path, State, Json, Query},
+    http::header,
+    response::IntoResponse,
     Json as AxumJson,
 };
 use rand::{distributions::Alphanumeric, Rng};
 use uuid::Uuid;
 use sqlx::Postgres;
-use super::AppState;
+use super::{AppError, AppResult, AppState};
 use serde::Deserialize;
 use crate::models::{
-    Claims, 
-    GenerateQrcodePayload, 
-    GenerateQRResponse, 
-    VerifyQRResponse, 
-    DbExportItem, 
-    DbVerifyItem, 
+    Claims,
+    GenerateQrcodePayload,
+    GenerateQRResponse,
+    VerifyQRResponse,
+    DbExportItem,
+    DbVerifyItem,
     BatchSummary
 };
 
-// ==========================================
-// DTOs (本地定义)
-// ==========================================
 #[derive(Deserialize)]
 pub struct VerifyQuery {
-    pub s: Option<String>, // URL 中的签名参数 ?s=...
+    pub s: Option<String>,
 }
 
-// ==========================================
-// 工具函数
-// ==========================================
 fn generate_secure_string(len: usize) -> String {
     rand::thread_rng().sample_iter(&Alphanumeric).take(len).map(char::from).collect()
 }
 
-// ==========================================
-// 1. 生成接口 (管理员) - 保持不变
-// POST /api/v1/admin/qrcodes/generate
-// ==========================================
 pub async fn generate_qrcodes_handler(
     State(state): State<AppState>,
     claims: Claims,
     Json(payload): Json<GenerateQrcodePayload>,
-) -> Result<impl IntoResponse, StatusCode> {
-    
-    if payload.quantity > 50000 { return Err(StatusCode::BAD_REQUEST); }
+) -> AppResult<impl IntoResponse> {
+    if payload.quantity > 50000 {
+        return Err(AppError::BadRequest("quantity exceeds 50000 limit".to_string()));
+    }
 
     let batch_no = format!("B{}-{}", chrono::Utc::now().format("%Y%m%d"), generate_secure_string(4).to_uppercase());
 
-    let mut tx = state.db_pool.begin().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut tx = state.db_pool.begin().await?;
 
     let batch_id: Uuid = sqlx::query_scalar::<Postgres, Uuid>(
         "INSERT INTO qrcode_batches (batch_no, name, quantity, created_by) VALUES ($1, $2, $3, $4) RETURNING id"
@@ -57,7 +52,8 @@ pub async fn generate_qrcodes_handler(
     .bind(&payload.batch_name)
     .bind(payload.quantity as i32)
     .bind(Uuid::parse_str(&claims.sub).unwrap_or_default())
-    .fetch_one(&mut *tx).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .fetch_one(&mut *tx)
+    .await?;
 
     let mut all_items = Vec::with_capacity(payload.quantity);
     for _ in 0..payload.quantity {
@@ -69,10 +65,10 @@ pub async fn generate_qrcodes_handler(
         query_builder.push_values(chunk, |mut b, item| {
             b.push_bind(batch_id).push_bind(&item.0).push_bind(&item.1);
         });
-        query_builder.build().execute(&mut *tx).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        query_builder.build().execute(&mut *tx).await?;
     }
 
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit().await?;
 
     Ok(AxumJson(GenerateQRResponse {
         batch_id,
@@ -81,38 +77,23 @@ pub async fn generate_qrcodes_handler(
     }))
 }
 
-// ==========================================
-// 2. 导出 CSV 接口 (管理员) - ★ 核心修改
-// GET /api/v1/admin/qrcodes/:batch_id/export
-// ==========================================
 pub async fn export_batch_csv_handler(
     State(state): State<AppState>,
     _claims: Claims,
     Path(batch_id): Path<Uuid>,
-) -> Result<impl IntoResponse, StatusCode> {
-    
-    // ★ 修改：查询时带上 secret_salt
+) -> AppResult<impl IntoResponse> {
     let items = sqlx::query_as::<Postgres, DbExportItem>(
         "SELECT short_code, secret_salt FROM qrcode_items WHERE batch_id = $1 ORDER BY id ASC"
     )
     .bind(batch_id)
     .fetch_all(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Export failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
-    // 假设前端验证页地址 (请替换为真实域名)
-    let base_url = "http://192.168.10.59:3000/verify/"; 
-    
+    let base_url = "http://192.168.10.59:3000/verify/";
     let mut csv_content = String::from("QR_URL,SHORT_CODE,SALT_SIGN\n");
     for item in items {
-        // ★ 核心逻辑：取 salt 的前 6 位作为签名
         let sign = &item.secret_salt[0..6];
-        // URL 格式：domain.com/verify/ABCDEF?s=123456
-        let url = format!("{}{}{}?s={}", base_url, item.short_code, "", sign); // 这里为了逻辑清晰拆开了写
-        
+        let url = format!("{}{}{}?s={}", base_url, item.short_code, "", sign);
         csv_content.push_str(&format!("{},{},{}\n", url, item.short_code, sign));
     }
 
@@ -124,31 +105,21 @@ pub async fn export_batch_csv_handler(
     Ok((headers, csv_content))
 }
 
-// ==========================================
-// 3. 验证接口 (公开 Public) - ★ 核心修改
-// GET /api/public/verify/:code?s=...
-// ==========================================
 pub async fn verify_qrcode_handler(
     State(state): State<AppState>,
     Path(code): Path<String>,
-    Query(query): Query<VerifyQuery>, // ★ 获取 URL 参数
-) -> Result<impl IntoResponse, StatusCode> {
-    
-    // ★ 修改：查询时带上 secret_salt
+    Query(query): Query<VerifyQuery>,
+) -> AppResult<impl IntoResponse> {
     let item = sqlx::query_as::<Postgres, DbVerifyItem>(
         r#"
         SELECT id, status, batch_id, secret_salt,
-               to_char(first_scan_time, 'YYYY-MM-DD HH24:MI:SS') as scan_time 
+               to_char(first_scan_time, 'YYYY-MM-DD HH24:MI:SS') as scan_time
         FROM qrcode_items WHERE short_code = $1
         "#
     )
     .bind(code)
     .fetch_optional(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Verify db error: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     let res = match item {
         None => VerifyQRResponse {
@@ -159,13 +130,9 @@ pub async fn verify_qrcode_handler(
             scan_time: None,
         },
         Some(record) => {
-            // ★★★ 安全校验核心逻辑 ★★★
-            // 取出数据库里真实 salt 的前 6 位
             let real_sign = &record.secret_salt[0..6];
-            // 获取用户传上来的 s 参数
             let user_sign = query.s.unwrap_or_default();
 
-            // 如果签名对不上 -> 视为伪造链接/暴力破解
             if user_sign != real_sign {
                 return Ok(AxumJson(VerifyQRResponse {
                     valid: false,
@@ -176,11 +143,9 @@ pub async fn verify_qrcode_handler(
                 }));
             }
 
-            // --- 下面是正常的业务逻辑 ---
             let status = record.status.unwrap_or_else(|| "UNKNOWN".to_string());
-
             if status == "DORMANT" {
-                 VerifyQRResponse {
+                VerifyQRResponse {
                     valid: false,
                     status: "DORMANT".to_string(),
                     message: "该防伪码尚未激活（未出库），请联系商家。".to_string(),
@@ -196,12 +161,12 @@ pub async fn verify_qrcode_handler(
                     scan_time: record.scan_time,
                 }
             } else {
-                // First Scan
                 let _ = sqlx::query(
                     "UPDATE qrcode_items SET status = 'SCANNED', scan_count = 1, first_scan_time = NOW() WHERE id = $1"
                 )
                 .bind(record.id)
-                .execute(&state.db_pool).await;
+                .execute(&state.db_pool)
+                .await;
 
                 VerifyQRResponse {
                     valid: true,
@@ -217,20 +182,16 @@ pub async fn verify_qrcode_handler(
     Ok(AxumJson(res))
 }
 
-// ==========================================
-// 4. 获取批次列表接口 (管理员) - 保持不变
-// ==========================================
 pub async fn list_batches_handler(
     State(state): State<AppState>,
     _claims: Claims,
-) -> Result<impl IntoResponse, StatusCode> {
-    
+) -> AppResult<impl IntoResponse> {
     let sql = r#"
-        SELECT 
-            b.id, 
-            b.batch_no, 
-            b.name, 
-            b.quantity, 
+        SELECT
+            b.id,
+            b.batch_no,
+            b.name,
+            b.quantity,
             b.created_at,
             COUNT(CASE WHEN i.status = 'ACTIVE' THEN 1 END) as active_count,
             COUNT(CASE WHEN i.status = 'SCANNED' THEN 1 END) as scan_count
@@ -242,51 +203,31 @@ pub async fn list_batches_handler(
 
     let batches = sqlx::query_as::<Postgres, BatchSummary>(sql)
         .fetch_all(&state.db_pool)
-        .await
-        .map_err(|e| {
-            tracing::error!("List batches failed: {}", e);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+        .await?;
 
     Ok(AxumJson(batches))
 }
 
-// ==========================================
-// 5. 激活/发货接口 (管理员) - 保持不变
-// ==========================================
 pub async fn activate_batch_handler(
     State(state): State<AppState>,
     _claims: Claims,
     Path(batch_id): Path<Uuid>,
-) -> Result<impl IntoResponse, StatusCode> {
-    
-    let mut tx = state.db_pool.begin().await.map_err(|e| {
-        tracing::error!("Begin tx failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+) -> AppResult<impl IntoResponse> {
+    let mut tx = state.db_pool.begin().await?;
 
     let result = sqlx::query(
         "UPDATE qrcode_items SET status = 'ACTIVE' WHERE batch_id = $1::uuid AND status = 'DORMANT'"
     )
     .bind(batch_id)
     .execute(&mut *tx)
-    .await
-    .map_err(|e| {
-        tracing::error!("Activate items failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
-    tx.commit().await.map_err(|e| {
-        tracing::error!("Commit tx failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    tx.commit().await?;
 
-    let rows_affected = result.rows_affected();
-    
     Ok(AxumJson(serde_json::json!({
         "success": true,
-        "message": format!("成功激活 {} 个防伪码", rows_affected),
-        "activated_count": rows_affected
+        "message": format!("成功激活 {} 个防伪码", result.rows_affected()),
+        "activated_count": result.rows_affected()
     })))
 }
 

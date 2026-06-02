@@ -1,7 +1,6 @@
 /*
  * src/handlers/equipment.rs
- * Track C: Equipment / Device Management
- * Handles VR headsets, projectors, tablets and other teaching hardware
+ * 职责: 教学硬件设备管理 (P7: 迁移至 AppError)
  */
 use axum::{
     extract::{Path, State},
@@ -10,18 +9,17 @@ use axum::{
 };
 use uuid::Uuid;
 
-use super::AppState;
+use super::{AppError, AppResult, AppState};
 use crate::models::{
     Claims, CreateEquipmentPayload, CreateFaultReportPayload, Equipment,
     EquipmentFaultReport, EquipmentStats, ResolveFaultPayload, UpdateEquipmentStatusPayload,
 };
 
-// GET /api/v1/base/equipment
 pub async fn get_base_equipment_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<Vec<Equipment>>, StatusCode> {
-    let base_id = claims.base_id.ok_or(StatusCode::FORBIDDEN)?;
+) -> AppResult<Json<Vec<Equipment>>> {
+    let base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
 
     let items = sqlx::query_as::<_, Equipment>(
         r#"
@@ -37,22 +35,15 @@ pub async fn get_base_equipment_handler(
     )
     .bind(base_id)
     .fetch_all(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("get_base_equipment failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     Ok(Json(items))
 }
 
-// GET /api/v1/hq/equipment
 pub async fn get_hq_equipment_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<Vec<Equipment>>, StatusCode> {
-    let hq_id = claims.hq_id;
-
+) -> AppResult<Json<Vec<Equipment>>> {
     let items = sqlx::query_as::<_, Equipment>(
         r#"
         SELECT e.*,
@@ -65,61 +56,48 @@ pub async fn get_hq_equipment_handler(
         ORDER BY e.base_id, e.created_at DESC
         "#,
     )
-    .bind(hq_id)
+    .bind(claims.hq_id)
     .fetch_all(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("get_hq_equipment failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     Ok(Json(items))
 }
 
-// GET /api/v1/hq/equipment/stats
 pub async fn get_equipment_stats_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<EquipmentStats>, StatusCode> {
-    let hq_id = claims.hq_id;
-
-    let row = sqlx::query!(
+) -> AppResult<Json<EquipmentStats>> {
+    let row = sqlx::query_as::<_, (i64, i64, i64, i64, i64)>(
         r#"
         SELECT
-            COUNT(*) AS "total!",
-            COUNT(*) FILTER (WHERE status = 'idle') AS "idle!",
-            COUNT(*) FILTER (WHERE status = 'in_use') AS "in_use!",
-            COUNT(*) FILTER (WHERE status = 'fault') AS "fault!",
-            COUNT(*) FILTER (WHERE status = 'maintenance') AS "maintenance!"
+            COUNT(*),
+            COUNT(*) FILTER (WHERE status = 'idle'),
+            COUNT(*) FILTER (WHERE status = 'in_use'),
+            COUNT(*) FILTER (WHERE status = 'fault'),
+            COUNT(*) FILTER (WHERE status = 'maintenance')
         FROM equipment
         WHERE hq_id = $1 AND status != 'retired'
         "#,
-        hq_id
     )
+    .bind(claims.hq_id)
     .fetch_one(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("get_equipment_stats failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     Ok(Json(EquipmentStats {
-        total: row.total,
-        idle: row.idle,
-        in_use: row.in_use,
-        fault: row.fault,
-        maintenance: row.maintenance,
+        total: row.0,
+        idle: row.1,
+        in_use: row.2,
+        fault: row.3,
+        maintenance: row.4,
     }))
 }
 
-// POST /api/v1/base/equipment
 pub async fn create_equipment_handler(
     State(state): State<AppState>,
     claims: Claims,
     Json(payload): Json<CreateEquipmentPayload>,
-) -> Result<Json<Equipment>, StatusCode> {
+) -> AppResult<Json<Equipment>> {
     let base_id = payload.base_id.or(claims.base_id);
-    let hq_id = claims.hq_id;
 
     let item = sqlx::query_as::<_, Equipment>(
         r#"
@@ -128,7 +106,7 @@ pub async fn create_equipment_handler(
         RETURNING *, NULL::text AS base_name, 0::bigint AS fault_count
         "#,
     )
-    .bind(hq_id)
+    .bind(claims.hq_id)
     .bind(base_id)
     .bind(&payload.name)
     .bind(&payload.equipment_type)
@@ -137,70 +115,57 @@ pub async fn create_equipment_handler(
     .bind(payload.purchased_at)
     .bind(&payload.notes)
     .fetch_one(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("create_equipment failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     Ok(Json(item))
 }
 
-// PUT /api/v1/base/equipment/:id/status
 pub async fn update_equipment_status_handler(
     State(state): State<AppState>,
     claims: Claims,
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdateEquipmentStatusPayload>,
-) -> Result<StatusCode, StatusCode> {
-    let hq_id = claims.hq_id;
-
+) -> AppResult<StatusCode> {
     let valid_statuses = ["idle", "in_use", "fault", "maintenance", "retired"];
     if !valid_statuses.contains(&payload.status.as_str()) {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(AppError::BadRequest(format!("invalid status: {}", payload.status)));
     }
 
-    let rows = sqlx::query!(
+    let rows = sqlx::query(
         r#"
         UPDATE equipment
         SET status = $1, notes = COALESCE($2, notes), last_checked_at = NOW(), updated_at = NOW()
         WHERE id = $3 AND hq_id = $4
         "#,
-        payload.status,
-        payload.notes,
-        id,
-        hq_id,
     )
+    .bind(&payload.status)
+    .bind(&payload.notes)
+    .bind(id)
+    .bind(claims.hq_id)
     .execute(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("update_equipment_status failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     if rows.rows_affected() == 0 {
-        return Err(StatusCode::NOT_FOUND);
+        return Err(AppError::NotFound("equipment not found".to_string()));
     }
 
     Ok(StatusCode::OK)
 }
 
-// POST /api/v1/base/equipment/fault-reports
 pub async fn create_fault_report_handler(
     State(state): State<AppState>,
     claims: Claims,
     Json(payload): Json<CreateFaultReportPayload>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
+) -> AppResult<Json<serde_json::Value>> {
     let hq_id = claims.hq_id;
     let base_id = claims.base_id;
 
     let severity = payload.severity.as_deref().unwrap_or("medium");
     let valid_severities = ["low", "medium", "high", "critical"];
     if !valid_severities.contains(&severity) {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(AppError::BadRequest(format!("invalid severity: {}", severity)));
     }
 
-    // Security: Verify equipment belongs to caller's tenant scope before insert
     let equipment_owned: bool = sqlx::query_scalar(
         r#"
         SELECT EXISTS(
@@ -217,18 +182,18 @@ pub async fn create_fault_report_handler(
     .unwrap_or(false);
 
     if !equipment_owned {
-        return Err(StatusCode::NOT_FOUND);
+        return Err(AppError::NotFound("equipment not found".to_string()));
     }
 
-    let user_id: Option<Uuid> = sqlx::query_scalar!(
-        "SELECT id FROM users WHERE email = $1",
-        claims.sub
+    let user_id: Option<Uuid> = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM users WHERE email = $1"
     )
+    .bind(&claims.sub)
     .fetch_optional(&state.db_pool)
     .await
     .unwrap_or(None);
 
-    let mut tx = state.db_pool.begin().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut tx = state.db_pool.begin().await?;
 
     let report_id = sqlx::query_scalar::<_, Uuid>(
         r#"
@@ -242,37 +207,30 @@ pub async fn create_fault_report_handler(
     .bind(&payload.description)
     .bind(severity)
     .fetch_one(&mut *tx)
-    .await
-    .map_err(|e| {
-        tracing::error!("create_fault_report insert failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
-    // Auto-update equipment status to 'fault' if severity is high/critical (scoped to hq_id)
     if severity == "high" || severity == "critical" {
-        let _ = sqlx::query!(
-            "UPDATE equipment SET status = 'fault', updated_at = NOW() WHERE id = $1 AND hq_id = $2",
-            payload.equipment_id,
-            hq_id,
+        let _ = sqlx::query(
+            "UPDATE equipment SET status = 'fault', updated_at = NOW() WHERE id = $1 AND hq_id = $2"
         )
+        .bind(payload.equipment_id)
+        .bind(hq_id)
         .execute(&mut *tx)
         .await;
     }
 
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit().await?;
 
     Ok(Json(serde_json::json!({ "id": report_id, "message": "Fault report created" })))
 }
 
-// GET /api/v1/base/equipment/fault-reports
 pub async fn get_fault_reports_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<Vec<EquipmentFaultReport>>, StatusCode> {
+) -> AppResult<Json<Vec<EquipmentFaultReport>>> {
     let hq_id = claims.hq_id;
-    let base_filter = claims.base_id;
 
-    let reports = if let Some(base_id) = base_filter {
+    let reports = if let Some(base_id) = claims.base_id {
         sqlx::query_as::<_, EquipmentFaultReport>(
             r#"
             SELECT fr.*, u.full_name AS reporter_name, e.name AS equipment_name
@@ -285,7 +243,7 @@ pub async fn get_fault_reports_handler(
         )
         .bind(base_id)
         .fetch_all(&state.db_pool)
-        .await
+        .await?
     } else {
         sqlx::query_as::<_, EquipmentFaultReport>(
             r#"
@@ -299,37 +257,30 @@ pub async fn get_fault_reports_handler(
         )
         .bind(hq_id)
         .fetch_all(&state.db_pool)
-        .await
+        .await?
     };
-
-    let reports = reports.map_err(|e| {
-        tracing::error!("get_fault_reports failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
 
     Ok(Json(reports))
 }
 
-// PUT /api/v1/base/equipment/fault-reports/:id/resolve
 pub async fn resolve_fault_report_handler(
     State(state): State<AppState>,
     claims: Claims,
     Path(id): Path<Uuid>,
     Json(payload): Json<ResolveFaultPayload>,
-) -> Result<StatusCode, StatusCode> {
+) -> AppResult<StatusCode> {
     let hq_id = claims.hq_id;
 
-    let user_id: Option<Uuid> = sqlx::query_scalar!(
-        "SELECT id FROM users WHERE email = $1",
-        claims.sub
+    let user_id: Option<Uuid> = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM users WHERE email = $1"
     )
+    .bind(&claims.sub)
     .fetch_optional(&state.db_pool)
     .await
     .unwrap_or(None);
 
-    let mut tx = state.db_pool.begin().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut tx = state.db_pool.begin().await?;
 
-    // Security: First verify the fault report's equipment belongs to caller's HQ
     let owned: bool = sqlx::query_scalar(
         r#"
         SELECT EXISTS(
@@ -346,7 +297,7 @@ pub async fn resolve_fault_report_handler(
     .unwrap_or(false);
 
     if !owned {
-        return Err(StatusCode::NOT_FOUND);
+        return Err(AppError::NotFound("fault report not found".to_string()));
     }
 
     let equipment_id = sqlx::query_scalar::<_, Uuid>(
@@ -361,33 +312,27 @@ pub async fn resolve_fault_report_handler(
     .bind(&payload.resolution_notes)
     .bind(id)
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(|e| {
-        tracing::error!("resolve_fault_report failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?
-    .ok_or(StatusCode::NOT_FOUND)?;
+    .await?
+    .ok_or_else(|| AppError::NotFound("fault report not found".to_string()))?;
 
-    // If no more open faults, set equipment back to idle
-    let open_faults: i64 = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM equipment_fault_reports WHERE equipment_id = $1 AND resolved_at IS NULL",
-        equipment_id
+    let open_faults: i64 = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM equipment_fault_reports WHERE equipment_id = $1 AND resolved_at IS NULL"
     )
+    .bind(equipment_id)
     .fetch_one(&mut *tx)
     .await
-    .unwrap_or(Some(1))
     .unwrap_or(1);
 
     if open_faults == 0 {
-        let _ = sqlx::query!(
-            "UPDATE equipment SET status = 'idle', updated_at = NOW() WHERE id = $1 AND status = 'fault'",
-            equipment_id
+        let _ = sqlx::query(
+            "UPDATE equipment SET status = 'idle', updated_at = NOW() WHERE id = $1 AND status = 'fault'"
         )
+        .bind(equipment_id)
         .execute(&mut *tx)
         .await;
     }
 
-    tx.commit().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit().await?;
 
     Ok(StatusCode::OK)
 }

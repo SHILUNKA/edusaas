@@ -1,30 +1,25 @@
 /*
  * src/handlers/customer_schedule.rs
- * 职责: C端课表与教务相关API
+ * 职责: C端课表与教务 (P7: 迁移至 AppError)
  */
 
 use axum::{
     extract::{State, Query},
-    http::StatusCode,
     Json,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use chrono::{DateTime, Utc};
 
-use super::AppState;
+use super::{AppResult, AppState};
 use crate::models::Claims;
-
-// ==========================================
-// 请求/响应模型
-// ==========================================
 
 #[derive(Debug, Deserialize)]
 pub struct ScheduleQuery {
     pub participant_id: Uuid,
-    pub start_date: Option<String>, // YYYY-MM-DD
+    pub start_date: Option<String>,
     pub end_date: Option<String>,
-    pub status: Option<String>, // upcoming|completed
+    pub status: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -40,7 +35,7 @@ pub struct ClassScheduleItem {
 
 #[derive(Debug, Serialize)]
 pub struct EnrollmentInfo {
-    pub status: String, // signed_in|absent|leave
+    pub status: String,
     pub signed_in_at: Option<DateTime<Utc>>,
     pub teacher_feedback: Option<String>,
     pub rating: Option<i32>,
@@ -65,7 +60,7 @@ pub struct MembershipBalance {
     pub remaining_uses: Option<i32>,
     pub total_uses: Option<i32>,
     pub expiry_date: Option<DateTime<Utc>>,
-    pub status: String, // active|expired|exhausted
+    pub status: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -73,21 +68,14 @@ pub struct CourseBalanceResponse {
     pub memberships: Vec<MembershipBalance>,
 }
 
-// ==========================================
-// API Handlers
-// ==========================================
-
-// GET /api/v1/customer/schedule - 获取学员课表
 pub async fn get_customer_schedule_handler(
     State(state): State<AppState>,
     claims: Claims,
     Query(params): Query<ScheduleQuery>,
-) -> Result<Json<ScheduleResponse>, StatusCode> {
-    
-    // 查询学员的课程安排
+) -> AppResult<Json<ScheduleResponse>> {
     let classes = sqlx::query_as::<_, ClassScheduleRaw>(
         r#"
-        SELECT 
+        SELECT
             c.id,
             co.name_key as course_name,
             c.start_time,
@@ -104,7 +92,7 @@ pub async fn get_customer_schedule_handler(
         LEFT JOIN class_teachers ct ON c.id = ct.class_id
         LEFT JOIN teachers t ON ct.teacher_id = t.user_id
         LEFT JOIN users u ON t.user_id = u.id
-        WHERE ce.participant_id = $1 
+        WHERE ce.participant_id = $1
             AND ce.hq_id = $2
         ORDER BY c.start_time DESC
         LIMIT 50
@@ -113,34 +101,25 @@ pub async fn get_customer_schedule_handler(
     .bind(params.participant_id)
     .bind(claims.hq_id)
     .fetch_all(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to fetch customer schedule: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
-    let schedule_items: Vec<ClassScheduleItem> = classes
-        .into_iter()
-        .map(|c| ClassScheduleItem {
-            id: c.id,
-            course_name: c.course_name,
-            start_time: c.start_time,
-            end_time: c.end_time,
-            room_name: c.room_name,
-            teacher_name: c.teacher_name,
-            enrollment: EnrollmentInfo {
-                status: c.enrollment_status.unwrap_or_else(|| "enrolled".to_string()),
-                signed_in_at: c.signed_in_at,
-                teacher_feedback: c.teacher_feedback,
-                rating: None, // TODO: 添加评分字段
-                photos: vec![], // TODO: 添加课堂照片
-            },
-        })
-        .collect();
+    let schedule_items: Vec<ClassScheduleItem> = classes.into_iter().map(|c| ClassScheduleItem {
+        id: c.id,
+        course_name: c.course_name,
+        start_time: c.start_time,
+        end_time: c.end_time,
+        room_name: c.room_name,
+        teacher_name: c.teacher_name,
+        enrollment: EnrollmentInfo {
+            status: c.enrollment_status.unwrap_or_else(|| "enrolled".to_string()),
+            signed_in_at: c.signed_in_at,
+            teacher_feedback: c.teacher_feedback,
+            rating: None,
+            photos: vec![],
+        },
+    }).collect();
 
-    Ok(Json(ScheduleResponse {
-        classes: schedule_items,
-    }))
+    Ok(Json(ScheduleResponse { classes: schedule_items }))
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -156,16 +135,14 @@ struct ClassScheduleRaw {
     signed_in_at: Option<DateTime<Utc>>,
 }
 
-// GET /api/v1/customer/course-balance - 查看课时余额
 pub async fn get_course_balance_handler(
     State(state): State<AppState>,
     claims: Claims,
     Query(params): Query<CourseBalanceQuery>,
-) -> Result<Json<CourseBalanceResponse>, StatusCode> {
-    
+) -> AppResult<Json<CourseBalanceResponse>> {
     let memberships = sqlx::query_as::<_, MembershipBalanceRaw>(
         r#"
-        SELECT 
+        SELECT
             cm.id,
             mt.name_key as tier_name,
             mt.tier_type::text as tier_type,
@@ -175,7 +152,7 @@ pub async fn get_course_balance_handler(
             cm.is_active
         FROM customer_memberships cm
         INNER JOIN membership_tiers mt ON cm.tier_id = mt.id
-        WHERE cm.participant_id = $1 
+        WHERE cm.participant_id = $1
             AND cm.hq_id = $2
         ORDER BY cm.created_at DESC
         "#,
@@ -183,44 +160,34 @@ pub async fn get_course_balance_handler(
     .bind(params.participant_id)
     .bind(claims.hq_id)
     .fetch_all(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to fetch course balance: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
-    let balances: Vec<MembershipBalance> = memberships
-        .into_iter()
-        .map(|m| {
-            let status = if !m.is_active {
-                "inactive".to_string()
-            } else if let Some(expiry) = m.expiry_date {
-                if expiry < Utc::now() {
-                    "expired".to_string()
-                } else if m.remaining_uses.map(|r| r <= 0).unwrap_or(false) {
-                    "exhausted".to_string()
-                } else {
-                    "active".to_string()
-                }
+    let balances: Vec<MembershipBalance> = memberships.into_iter().map(|m| {
+        let status = if !m.is_active {
+            "inactive".to_string()
+        } else if let Some(expiry) = m.expiry_date {
+            if expiry < Utc::now() {
+                "expired".to_string()
+            } else if m.remaining_uses.map(|r| r <= 0).unwrap_or(false) {
+                "exhausted".to_string()
             } else {
                 "active".to_string()
-            };
-
-            MembershipBalance {
-                id: m.id,
-                tier_name: m.tier_name,
-                tier_type: m.tier_type,
-                remaining_uses: m.remaining_uses,
-                total_uses: m.total_uses,
-                expiry_date: m.expiry_date,
-                status,
             }
-        })
-        .collect();
+        } else {
+            "active".to_string()
+        };
+        MembershipBalance {
+            id: m.id,
+            tier_name: m.tier_name,
+            tier_type: m.tier_type,
+            remaining_uses: m.remaining_uses,
+            total_uses: m.total_uses,
+            expiry_date: m.expiry_date,
+            status,
+        }
+    }).collect();
 
-    Ok(Json(CourseBalanceResponse {
-        memberships: balances,
-    }))
+    Ok(Json(CourseBalanceResponse { memberships: balances }))
 }
 
 #[derive(Debug, sqlx::FromRow)]

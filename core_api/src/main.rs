@@ -15,6 +15,7 @@ use tower_http::services::ServeDir;
 mod handlers;
 mod models;
 mod middleware;
+mod error;
 
 use handlers::AppState;
 use middleware::auth_middleware;

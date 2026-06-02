@@ -1,15 +1,19 @@
 /*
- * src/handlers/mod.rs (P3 - 路由模块化)
+ * src/handlers/mod.rs (P5 - 错误处理标准化)
  *
  * 职责:
  * 1. 定义所有 handler 共享的 AppState。
  * 2. 声明所有子模块（pub mod），让 main.rs 可通过 handlers::X::routes() 组装路由。
- * 3. 提供跨模块共享的辅助函数（toggle_status_common）。
+ * 3. 重导出 AppError / AppResult，让各 handler 直接 use super::{AppError, AppResult}。
+ * 4. 提供跨模块共享的辅助函数（toggle_status_common）。
  */
 
 use sqlx::PgPool;
 use uuid::Uuid;
 use reqwest::StatusCode;
+
+// --- 统一错误类型（P5）---
+pub use crate::error::{AppError, AppResult};
 
 // --- 共享的 AppState ---
 #[derive(Clone)]

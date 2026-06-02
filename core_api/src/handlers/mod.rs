@@ -10,7 +10,7 @@
 
 use sqlx::PgPool;
 use uuid::Uuid;
-use reqwest::StatusCode;
+use axum::http::StatusCode;
 
 // --- 统一错误类型（P5）---
 pub use crate::error::{AppError, AppResult};
@@ -67,7 +67,7 @@ pub async fn toggle_status_common(
     id: Uuid,
     hq_id: Uuid,
     is_active: bool,
-) -> Result<StatusCode, StatusCode> {
+) -> AppResult<StatusCode> {
     let query = format!(
         "UPDATE {} SET is_active = $1 WHERE id = $2 AND hq_id = $3",
         table_name
@@ -78,14 +78,10 @@ pub async fn toggle_status_common(
         .bind(id)
         .bind(hq_id)
         .execute(pool)
-        .await
-        .map_err(|e| {
-            tracing::error!("Failed to toggle status for {}: {}", table_name, e);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+        .await?;
 
     if result.rows_affected() == 0 {
-        return Err(StatusCode::NOT_FOUND);
+        return Err(AppError::NotFound(format!("{} 不存在或无权限", table_name)));
     }
 
     Ok(StatusCode::OK)

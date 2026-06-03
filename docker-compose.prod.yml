@@ -1,0 +1,73 @@
+# EduSaaS 生产部署编排（后端安全关键路径：db + core_api + ai_api）
+#
+# 与 docker-compose.yml（本地开发：cargo-watch、挂载源码、启用 dev 后门、硬编码密钥）的关键区别：
+#   - 不设 ALLOW_DEV_TOKEN  → dev_token_ 后门在生产彻底关闭。
+#   - 所有密钥经 .env 注入，且无不安全默认值（缺失即启动失败，杜绝"忘了改默认密钥"）。
+#   - core_api 使用 Dockerfile.prod 产出的 release 二进制镜像，不挂载源码卷。
+#   - db / uploads 使用具名卷持久化。
+#
+# 用法：
+#   1) cp .env.example .env  并填入强随机密钥（见 DEPLOY.md）
+#   2) docker compose -f docker-compose.prod.yml up -d --build
+#
+# 前端（web_admin / 小程序）的生产部署见 DEPLOY.md，单独构建发布。
+
+services:
+  db:
+    image: postgres:15
+    container_name: edusaas_db_prod
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:?POSTGRES_USER is required}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+      POSTGRES_DB: "${POSTGRES_DB:?POSTGRES_DB is required}"
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - postgres_data_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: always
+    # 生产不对外暴露数据库端口（仅容器网络内可达）。如需外部访问请显式映射并加防火墙。
+
+  core_api:
+    container_name: edusaas_core_api_prod
+    build:
+      context: ./core_api
+      dockerfile: Dockerfile.prod
+    environment:
+      DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET is required}"
+      AI_API_URL: "http://ai_api:8001"
+      RUST_LOG: "${RUST_LOG:-info}"
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS is required}"
+      # 微信支付（如启用）凭据，留空则 /finance/prepay 返回 503，不影响其余功能。
+      WECHAT_MCH_ID: "${WECHAT_MCH_ID:-}"
+      WECHAT_APP_ID: "${WECHAT_APP_ID:-}"
+      WECHAT_API_KEY: "${WECHAT_API_KEY:-}"
+      WECHAT_NOTIFY_URL: "${WECHAT_NOTIFY_URL:-}"
+      # ⚠️ 注意：此处刻意不设置 ALLOW_DEV_TOKEN —— dev_token_ 后门在生产彻底关闭。
+    ports:
+      - "8000:8000"
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: always
+
+  ai_api:
+    container_name: edusaas_ai_api_prod
+    build:
+      context: ./ai_api
+      dockerfile: Dockerfile
+    environment:
+      PYTHONPATH: "/app"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+    # 不对外暴露端口，仅供 core_api 容器内调用。
+    restart: always
+
+volumes:
+  postgres_data_prod:
+  uploads_data:

@@ -1,0 +1,5 @@
+# 构建上下文排除：避免把庞大的本地编译产物/版本库拷进镜像
+target/
+.git/
+*.log
+check_output*.txt

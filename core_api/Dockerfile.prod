@@ -1,0 +1,39 @@
+# core_api 生产镜像（多阶段构建）
+# 与开发用 Dockerfile（cargo-watch + 挂载源码）不同，本镜像产出独立的 release 二进制：
+#   - SQLX_OFFLINE=true：用提交在版本库的 .sqlx 缓存做编译期查询校验，构建期无需连接数据库。
+#   - 运行期由 sqlx::migrate!（迁移已在编译期嵌入二进制）自动建表，无需额外挂载 migrations。
+#   - 最终镜像为 slim + 非 root，仅含二进制与运行所需的 TLS 库。
+
+# ---------- 1. 构建阶段 ----------
+FROM rust:1-bookworm AS builder
+WORKDIR /app
+
+# 复制源码（含 .cargo/config.toml 的 USTC 镜像配置，加速依赖拉取；含 .sqlx 离线缓存）
+COPY . .
+
+# 离线编译查询校验：构建期不连数据库
+ENV SQLX_OFFLINE=true
+RUN cargo build --release --locked
+
+# ---------- 2. 运行阶段 ----------
+FROM debian:bookworm-slim
+# reqwest 默认 native-tls（微信支付等 HTTPS 外呼）需要 libssl 与根证书；curl 供健康检查
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libssl3 curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# 非 root 运行
+RUN useradd -r -u 10001 -m appuser
+WORKDIR /app
+RUN mkdir -p /app/uploads && chown -R appuser:appuser /app
+
+COPY --from=builder /app/target/release/core_api /usr/local/bin/core_api
+
+USER appuser
+EXPOSE 8000
+
+# 健康检查：命中公共路由 /health/db（含数据库连通性）
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS http://localhost:8000/health/db || exit 1
+
+CMD ["core_api"]

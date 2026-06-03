@@ -1,5 +1,67 @@
 <view class="container">
-  <view style="padding: 100rpx; text-align: center;">
-    <text>页面开发中...</text>
+  <view wx:if="{{loading}}" class="loading-state"><text>加载中...</text></view>
+
+  <block wx:elif="{{tier}}">
+    <!-- 顶部套餐信息 -->
+    <view class="header-banner">
+      <text class="tier-name">{{tier.name_key}}</text>
+      <view class="type-tag">{{tier.typeLabel}}</view>
+    </view>
+
+    <!-- 价格 -->
+    <view class="card">
+      <view class="card-title">套餐价格</view>
+      <view class="price-row">
+        <text class="price-unit">¥</text>
+        <text class="price-value">{{tier.price}}</text>
+      </view>
+    </view>
+
+    <!-- 套餐详情 -->
+    <view class="card">
+      <view class="card-title">套餐详情</view>
+      <view class="detail-row">
+        <text class="detail-label">类型</text>
+        <text class="detail-value">{{tier.tier_type === 'usage_based' ? '课时制' : '时间制'}}</text>
+      </view>
+      <view class="detail-row">
+        <text class="detail-label">{{tier.tier_type === 'usage_based' ? '课时数量' : '有效时长'}}</text>
+        <text class="detail-value">{{tier.typeLabel}}</text>
+      </view>
+      <view class="detail-row" wx:if="{{tier.description_key}}">
+        <text class="detail-label">说明</text>
+        <text class="detail-value">{{tier.description_key}}</text>
+      </view>
+    </view>
+
+    <!-- 专属权益 -->
+    <view class="card">
+      <view class="card-title">专属权益</view>
+      <view class="privilege-item">
+        <view class="privilege-dot"></view>
+        <text class="privilege-text">专属教练一对一指导</text>
+      </view>
+      <view class="privilege-item">
+        <view class="privilege-dot"></view>
+        <text class="privilege-text">灵活预约排课，时间自由</text>
+      </view>
+      <view class="privilege-item">
+        <view class="privilege-dot"></view>
+        <text class="privilege-text">专属学员成长档案</text>
+      </view>
+    </view>
+
+    <!-- 底部操作栏占位 -->
+    <view style="height: 140rpx;"></view>
+  </block>
+
+  <view wx:elif="{{!loading}}" class="loading-state"><text>套餐不存在</text></view>
+
+  <!-- 底部固定购买栏 -->
+  <view class="action-bar" wx:if="{{tier}}">
+    <view class="action-price">¥{{tier.price}}</view>
+    <view class="buy-btn {{buying ? 'disabled' : ''}}" bindtap="onBuy">
+      {{buying ? '处理中...' : '立即购买'}}
+    </view>
   </view>
 </view>

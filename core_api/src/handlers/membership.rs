@@ -34,9 +34,7 @@ pub async fn create_membership_tier_handler(
     claims: Claims,
     Json(payload): Json<CreateMembershipTierPayload>,
 ) -> AppResult<Json<MembershipTier>> {
-    if !claims.roles.contains(&"role.hq.admin".to_string()) {
-        return Err(AppError::Forbidden("仅 HQ 管理员可创建会员卡种".into()));
-    }
+    claims.require_hq_admin()?;
     let price = (payload.price * 100.0).round() as i32;
     let new_tier = sqlx::query_as::<_, MembershipTier>(
         r#"INSERT INTO membership_tiers (hq_id, name_key, description_key, tier_type, price_in_cents, duration_days, usage_count, is_active)
@@ -160,9 +158,7 @@ pub async fn toggle_tier_status_handler(
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdateStatusPayload>,
 ) -> AppResult<StatusCode> {
-    if !claims.roles.contains(&"role.hq.admin".to_string()) {
-        return Err(AppError::Forbidden("仅 HQ 管理员可变更状态".into()));
-    }
+    claims.require_hq_admin()?;
     toggle_status_common(&state.db_pool, "membership_tiers", id, claims.hq_id, payload.is_active).await
 }
 

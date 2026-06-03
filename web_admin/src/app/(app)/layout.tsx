@@ -11,7 +11,8 @@ import {
     LayoutDashboard, Building2, Users, BookOpen,
     Package, CreditCard, Award, Settings, LogOut,
     Bell, Calendar, GraduationCap, School, ShoppingCart, Briefcase,
-    FileCheck, ShoppingBag, Truck, ClipboardList, QrCode, ShieldCheck, Target
+    FileCheck, ShoppingBag, Truck, ClipboardList, QrCode, ShieldCheck, Target,
+    Monitor, Layers
 } from 'lucide-react';
 import { signOut, useSession } from 'next-auth/react';
 import { jwtDecode } from 'jwt-decode';
@@ -112,6 +113,19 @@ const MENU_CONFIG = [
         icon: Target,
         allowedRoles: ['role.hq.admin', 'role.hq.marketing', 'role.hq.operation']
     },
+    // --- BaseOS 新功能 ---
+    {
+        name: '内容中心',
+        href: '/hq/content',
+        icon: Layers,
+        allowedRoles: ['role.hq.admin', 'role.hq.operation']
+    },
+    {
+        name: '设备总览',
+        href: '/hq/equipment',
+        icon: Monitor,
+        allowedRoles: ['role.hq.admin', 'role.hq.operation']
+    },
 
     // =================================
     // --- 校区菜单 (Campus) ---
@@ -168,6 +182,14 @@ const MENU_CONFIG = [
         name: '教室管理',
         href: '/base/rooms',
         icon: Building2,
+        allowedRoles: ['role.base.admin', 'role.base.academic']
+    },
+
+    // --- 设备管理 ---
+    {
+        name: '设备管理',
+        href: '/base/equipment',
+        icon: Monitor,
         allowedRoles: ['role.base.admin', 'role.base.academic']
     },
 

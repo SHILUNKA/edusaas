@@ -1,6 +1,9 @@
 {
-    "navigationBarTitleText": "一键记账",
-    "navigationBarBackgroundColor": "#ffffff",
-    "navigationBarTextStyle": "black",
-    "usingComponents": {}
+  "navigationBarTitleText": "一键记账",
+  "navigationBarBackgroundColor": "#ffffff",
+  "navigationBarTextStyle": "black",
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

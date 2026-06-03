@@ -1,12 +1,9 @@
 FROM rust:latest
 
-# --- 1. Cargo 镜像源 ---
-RUN mkdir -p ${CARGO_HOME:-/usr/local/cargo}/
-RUN echo '[source.crates-io]' > ${CARGO_HOME:-/usr/local/cargo}/config.toml && \
-    echo 'replace-with = "ustc"' >> ${CARGO_HOME:-/usr/local/cargo}/config.toml && \
-    echo '' >> ${CARGO_HOME:-/usr/local/cargo}/config.toml && \
-    echo '[source.ustc]' >> ${CARGO_HOME:-/usr/local/cargo}/config.toml && \
-    echo 'registry = "https://mirrors.ustc.edu.cn/crates.io-index"' >> ${CARGO_HOME:-/usr/local/cargo}/config.toml
+# --- 1. Cargo 镜像源（rsproxy sparse，比 USTC 更稳定）---
+RUN mkdir -p ${CARGO_HOME:-/usr/local/cargo}/ && \
+    printf '[source.crates-io]\nreplace-with = "rsproxy-sparse"\n\n[source.rsproxy-sparse]\nregistry = "sparse+https://rsproxy.cn/index/"\n\n[registries.rsproxy]\nindex = "https://rsproxy.cn/crates.io-index"\n' \
+    > ${CARGO_HOME:-/usr/local/cargo}/config.toml
 
 WORKDIR /app
 

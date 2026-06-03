@@ -1,9 +1,11 @@
 {
-    "navigationBarTitleText": "决策看板",
-    "enablePullDownRefresh": true,
-    "backgroundColor": "#f5f5f5",
-    "backgroundTextStyle": "dark",
-    "usingComponents": {
-        "dynamic-tab-bar": "/components/dynamic-tab-bar/index"
-    }
+  "navigationBarTitleText": "决策看板",
+  "enablePullDownRefresh": true,
+  "backgroundColor": "#f5f5f5",
+  "backgroundTextStyle": "dark",
+  "usingComponents": {
+    "dynamic-tab-bar": "/components/dynamic-tab-bar/index",
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

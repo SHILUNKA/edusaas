@@ -82,9 +82,7 @@ pub async fn update_room_handler(
     Path(room_id): Path<Uuid>,
     Json(payload): Json<UpdateRoomPayload>,
 ) -> AppResult<Json<Room>> {
-    if claims.base_id.is_none() && !claims.roles.contains(&"role.hq.admin".to_string()) {
-        return Err(AppError::Forbidden("无更新权限".into()));
-    }
+    claims.require_base_or_hq_admin()?;
 
     let updated = sqlx::query_as::<_, Room>(
         "UPDATE rooms SET name = $1, capacity = $2, layout_rows = $3, layout_columns = $4 WHERE id = $5 AND hq_id = $6 RETURNING *",
@@ -106,9 +104,7 @@ pub async fn delete_room_handler(
     claims: Claims,
     Path(room_id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
-    if claims.base_id.is_none() && !claims.roles.contains(&"role.hq.admin".to_string()) {
-        return Err(AppError::Forbidden("无删除权限".into()));
-    }
+    claims.require_base_or_hq_admin()?;
 
     let active = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM classes WHERE room_id = $1 AND status = 'scheduled' AND start_time > NOW()",

@@ -1,5 +1,9 @@
 {
-    "navigationBarTitleText": "财务中心",
-    "enablePullDownRefresh": true,
-    "backgroundColor": "#f8fafc"
+  "navigationBarTitleText": "财务中心",
+  "enablePullDownRefresh": true,
+  "backgroundColor": "#f8fafc",
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

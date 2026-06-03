@@ -1,3 +1,6 @@
+/* Soft UI Evolution */
+@import '/styles/soft-theme.wxss';
+
 /* 基地老板决策看板样式 */
 
 .dashboard-container {

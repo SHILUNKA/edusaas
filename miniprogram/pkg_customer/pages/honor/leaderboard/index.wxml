@@ -1,5 +1,46 @@
 <view class="container">
-  <view style="padding: 100rpx; text-align: center;">
-    <text>页面开发中...</text>
-  </view>
+  <view wx:if="{{loading}}" class="loading-state"><text>加载中...</text></view>
+
+  <block wx:else>
+    <!-- 我的荣誉总览 -->
+    <view class="honor-banner">
+      <text class="banner-points">{{honorInfo.current_total_points || 0}}</text>
+      <text class="banner-label">累计积分</text>
+      <view class="rank-tag">{{honorInfo.rank_name_key || '学员'}}</view>
+    </view>
+
+    <!-- 本月统计 -->
+    <view class="card">
+      <view class="card-title">本月积分</view>
+      <view class="stat-row">
+        <view class="stat-item">
+          <text class="stat-value">{{monthPoints}}</text>
+          <text class="stat-label">本月获得</text>
+        </view>
+        <view class="stat-divider"></view>
+        <view class="stat-item">
+          <text class="stat-value">{{honorInfo.rank_level || 1}}</text>
+          <text class="stat-label">当前等级</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 近期积分 -->
+    <view class="card" wx:if="{{recentRecords.length > 0}}">
+      <view class="card-title">近期积分记录</view>
+      <view class="record-item" wx:for="{{recentRecords}}" wx:key="id">
+        <view class="record-left">
+          <text class="record-reason">{{item.reason}}</text>
+          <text class="record-date">{{item.date}}</text>
+        </view>
+        <text class="record-points {{item.points > 0 ? 'positive' : 'negative'}}">
+          {{item.points > 0 ? '+' : ''}}{{item.points}}
+        </text>
+      </view>
+    </view>
+
+    <view class="notice-card">
+      <text class="notice-text">排行榜功能即将上线，当前展示个人荣誉概况</text>
+    </view>
+  </block>
 </view>

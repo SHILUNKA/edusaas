@@ -80,6 +80,10 @@
   margin: 4rpx 0;
 }
 
+/* Soft UI Evolution */
+@import '/styles/soft-theme.wxss';
+
+/* pkg_hq/pages/report/index.wxss */
 /* Products */
 .product-item {
   display: flex;

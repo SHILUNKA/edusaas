@@ -1,5 +1,6 @@
-<view class="container">
-  <view style="padding: 100rpx; text-align: center;">
-    <text>页面开发中...</text>
-  </view>
+<view class="empty-wrapper">
+  <view class="cart-icon"><text class="cart-icon-text">购</text></view>
+  <text class="empty-title">购物车空空如也</text>
+  <text class="empty-sub">暂时没有收藏的商品</text>
+  <view class="go-shop-btn" bindtap="goShop">去逛逛</view>
 </view>

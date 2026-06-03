@@ -1,4 +1,8 @@
 {
-    "navigationBarTitleText": "发布通知",
-    "backgroundColor": "#f8fafc"
+  "navigationBarTitleText": "发布通知",
+  "backgroundColor": "#f8fafc",
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

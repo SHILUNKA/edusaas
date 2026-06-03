@@ -1,107 +1,111 @@
-<view class="dashboard-container">
+<view class="soft-bg-page" style="min-height: 100vh; padding: 48rpx;">
   
   <!-- 0. Brand Header -->
-  <view class="app-header">
-    <view class="brand-logo-text">EduSaaS</view>
-    <view class="header-actions">
-      <!-- Placeholder for notification/settings icons if needed, keeping clean for now -->
-      <view class="action-btn-placeholder"></view>
-    </view>
+  <view class="soft-flex soft-items-center soft-justify-between" style="margin-bottom: 48rpx;">
+    <text class="soft-text-3xl soft-font-bold soft-text-color">EduSaaS</text>
   </view>
   
   <!-- 1. Top Chart Section -->
-  <view class="chart-card">
-    <view class="chart-header">
-      <view class="chart-title-block">
-        <text class="chart-title">近期营收趋势</text>
-        <text class="chart-subtitle">最近7天营收数据</text>
+  <soft-card variant="white" padding="lg" custom-class="soft-m-sm">
+    <view class="chart-header soft-flex soft-justify-between soft-items-center" style="margin-bottom: 32rpx;">
+      <view>
+        <text class="soft-text-2xl soft-font-bold soft-text-color" style="display: block; margin-bottom: 8rpx;">近期营收趋势</text>
+        <text class="soft-text-sm soft-text-muted">最近7天营收数据</text>
       </view>
-      <view class="trend-badge {{stats.revenue_growth_rate >= 0 ? 'up' : 'down'}}">
+      <view class="soft-badge {{stats.revenue_growth_rate >= 0 ? 'soft-badge-success' : 'soft-badge-error'}}" style="font-size: 28rpx;">
         <text>{{stats.revenue_growth_rate >= 0 ? '↗' : '↘'}} {{stats.revenue_rate_formatted}}%</text>
       </view>
     </view>
 
-    <view class="canvas-container">
-        <canvas type="2d" id="revenueChart" class="revenue-chart"></canvas>
+    <view class="canvas-container" style="width: 100%; height: 320rpx; margin-top: 20rpx;">
+      <canvas type="2d" id="revenueChart" class="revenue-chart" style="width: 100%; height: 100%;"></canvas>
     </view>
 
     <!-- Floating Today Revenue Callout -->
-    <view class="today-float-btn">
-      <text class="today-label">今日营收</text>
-      <text class="today-value">¥{{stats.today_revenue_formatted}}</text>
+    <view class="soft-card-purple" style="position: absolute; right: 48rpx; bottom: 48rpx; padding: 32rpx; border-radius: 40rpx; box-shadow: 0 16rpx 40rpx rgba(167, 139, 250, 0.3);">
+      <text class="soft-text-xs" style="display: block; color: rgba(255, 255, 255, 0.8); margin-bottom: 8rpx;">今日营收</text>
+      <text class="soft-text-3xl soft-font-bold" style="color: #FFFFFF;">¥{{stats.today_revenue_formatted}}</text>
     </view>
-  </view>
+  </soft-card>
 
   <!-- 2. Menu Grid Section -->
-  <view class="menu-grid-row">
-    
-    <!-- Card 1: Base Management -->
-    <view class="feature-card" bindtap="onNavigate" data-url="/pkg_hq/pages/base/list/index">
-      <view class="card-header-row">
-        <view class="icon-sq blue">
-          <view class="custom-icon icon-building"></view>
+  <view class="soft-flex soft-flex-col soft-gap-md" style="margin-top: 48rpx;">
+    <view style="display: grid; grid-template-columns: 1fr 1fr; gap: 32rpx;">
+      
+      <!-- Card 1: Base Management -->
+      <soft-card variant="blue" padding="lg" bindcardclick="onNavigate" data-url="/pkg_hq/pages/base/list/index">
+        <view class="soft-flex soft-justify-between soft-items-center" style="margin-bottom: 32rpx;">
+          <view class="soft-radius-lg" style="width: 88rpx; height: 88rpx; background: #007AFF; border-radius: 24rpx; display: flex; align-items: center; justify-content: center;">
+            <text style="font-size: 40rpx;">🏢</text>
+          </view>
+          <view class="soft-badge-error" wx:if="{{stats.pending_audit_count > 0}}" style="min-width: 40rpx; height: 40rpx; border-radius: 20rpx; display: flex; align-items: center; justify-content: center; font-size: 24rpx;">
+            {{stats.pending_audit_count}}
+          </view>
         </view>
-        <view class="notify-badge red" wx:if="{{stats.pending_audit_count > 0}}">{{stats.pending_audit_count}}</view>
-      </view>
-      <view class="card-content">
-        <text class="card-name">基地管理</text>
-        <text class="card-desc">设备、场地、资源统一管理</text>
-      </view>
-      <view class="card-arrow-btn">
-        <text class="arrow-icon">></text>
-      </view>
-    </view>
-
-    <!-- Card 2: Staff Management -->
-    <view class="feature-card" bindtap="onNavigate" data-url="/pkg_hq/pages/staff/list/index">
-      <view class="card-header-row">
-        <view class="icon-sq purple">
-          <view class="custom-icon icon-staff"></view>
+        <view>
+          <text class="soft-text-lg soft-font-semibold soft-text-color" style="display: block; margin-bottom: 8rpx;">基地管理</text>
+          <text class="soft-text-sm soft-text-muted">设备、场地、资源统一管理</text>
         </view>
-        <view class="notify-badge red" wx:if="{{stats.staff_pending_count > 0}}">{{stats.staff_pending_count}}</view>
-      </view>
-      <view class="card-content">
-        <text class="card-name">人效风控</text>
-        <text class="card-desc">员工信息、考勤排班管理</text>
-      </view>
-      <view class="card-arrow-btn">
-        <text class="arrow-icon">></text>
-      </view>
-    </view>
-
-    <!-- Card 3: Finance Center -->
-    <view class="feature-card" bindtap="onNavigate" data-url="/pkg_hq/pages/finance/index">
-      <view class="card-header-row">
-        <view class="icon-sq orange">
-          <view class="custom-icon icon-finance"></view>
+        <view style="position: absolute; right: 32rpx; bottom: 32rpx; width: 48rpx; height: 48rpx; background-color: rgba(255, 255, 255, 0.6); border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+          <text style="font-size: 24rpx; color: #64748B;">›</text>
         </view>
-        <view class="notify-badge red" wx:if="{{stats.pending_payment_count > 0}}">{{stats.pending_payment_count}}</view>
-      </view>
-      <view class="card-content">
-        <text class="card-name">财务中心</text>
-        <text class="card-desc">收支明细、财务报表统计</text>
-      </view>
-      <view class="card-arrow-btn">
-        <text class="arrow-icon">></text>
-      </view>
-    </view>
+      </soft-card>
 
-    <!-- Card 4: Reports -->
-    <view class="feature-card" bindtap="onNavigate" data-url="/pkg_hq/pages/report/index">
-      <view class="card-header-row">
-        <view class="icon-sq green">
-          <view class="custom-icon icon-chart"></view>
+      <!-- Card 2: Staff Management -->
+      <soft-card variant="purple" padding="lg" bindcardclick="onNavigate" data-url="/pkg_hq/pages/staff/list/index">
+        <view class="soft-flex soft-justify-between soft-items-center" style="margin-bottom: 32rpx;">
+          <view class="soft-radius-lg" style="width: 88rpx; height: 88rpx; background: #AF52DE; border-radius: 24rpx; display: flex; align-items: center; justify-content: center;">
+            <text style="font-size: 40rpx;">👥</text>
+          </view>
+          <view class="soft-badge-error" wx:if="{{stats.staff_pending_count > 0}}" style="min-width: 40rpx; height: 40rpx; border-radius: 20rpx; display: flex; align-items: center; justify-content: center; font-size: 24rpx;">
+            {{stats.staff_pending_count}}
+          </view>
         </view>
-      </view>
-      <view class="card-content">
-        <text class="card-name">数据报表</text>
-        <text class="card-desc">多维度数据分析与展示</text>
-      </view>
-      <view class="card-arrow-btn">
-        <text class="arrow-icon">></text>
-      </view>
-    </view>
+        <view>
+          <text class="soft-text-lg soft-font-semibold soft-text-color" style="display: block; margin-bottom: 8rpx;">人效风控</text>
+          <text class="soft-text-sm soft-text-muted">员工信息、考勤排班管理</text>
+        </view>
+        <view style="position: absolute; right: 32rpx; bottom: 32rpx; width: 48rpx; height: 48rpx; background-color: rgba(255, 255, 255, 0.6); border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+          <text style="font-size: 24rpx; color: #64748B;">›</text>
+        </view>
+      </soft-card>
 
+      <!-- Card 3: Finance Center -->
+      <soft-card variant="pink" padding="lg" bindcardclick="onNavigate" data-url="/pkg_hq/pages/finance/index">
+        <view class="soft-flex soft-justify-between soft-items-center" style="margin-bottom: 32rpx;">
+          <view class="soft-radius-lg" style="width: 88rpx; height: 88rpx; background: #FF9500; border-radius: 24rpx; display: flex; align-items: center; justify-content: center;">
+            <text style="font-size: 40rpx;">💰</text>
+          </view>
+          <view class="soft-badge-error" wx:if="{{stats.pending_payment_count > 0}}" style="min-width: 40rpx; height: 40rpx; border-radius: 20rpx; display: flex; align-items: center; justify-content: center; font-size: 24rpx;">
+            {{stats.pending_payment_count}}
+          </view>
+        </view>
+        <view>
+          <text class="soft-text-lg soft-font-semibold soft-text-color" style="display: block; margin-bottom: 8rpx;">财务中心</text>
+          <text class="soft-text-sm soft-text-muted">收支明细、财务报表统计</text>
+        </view>
+        <view style="position: absolute; right: 32rpx; bottom: 32rpx; width: 48rpx; height: 48rpx; background-color: rgba(255, 255, 255, 0.6); border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+          <text style="font-size: 24rpx; color: #64748B;">›</text>
+        </view>
+      </soft-card>
+
+      <!-- Card 4: Reports -->
+      <soft-card variant="green" padding="lg" bindcardclick="onNavigate" data-url="/pkg_hq/pages/report/index">
+        <view class="soft-flex soft-justify-between soft-items-center" style="margin-bottom: 32rpx;">
+          <view class="soft-radius-lg" style="width: 88rpx; height: 88rpx; background: #34C759; border-radius: 24rpx; display: flex; align-items: center; justify-content: center;">
+            <text style="font-size: 40rpx;">📊</text>
+          </view>
+        </view>
+        <view>
+          <text class="soft-text-lg soft-font-semibold soft-text-color" style="display: block; margin-bottom: 8rpx;">数据报表</text>
+          <text class="soft-text-sm soft-text-muted">多维度数据分析与展示</text>
+        </view>
+        <view style="position: absolute; right: 32rpx; bottom: 32rpx; width: 48rpx; height: 48rpx; background-color: rgba(255, 255, 255, 0.6); border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+          <text style="font-size: 24rpx; color: #64748B;">›</text>
+        </view>
+      </soft-card>
+
+    </view>
   </view>
 
 </view>

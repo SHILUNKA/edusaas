@@ -203,12 +203,7 @@ pub async fn update_user_status_handler(
     axum::extract::Path(user_id): axum::extract::Path<Uuid>,
     Json(payload): Json<UpdateStatusPayload>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let is_hq_admin = claims.roles.contains(&"role.hq.admin".to_string());
-    let is_base_admin = claims.roles.contains(&"role.base.admin".to_string());
-
-    if !is_hq_admin && !is_base_admin {
-        return Err(AppError::Forbidden("hq.admin or base.admin required".to_string()));
-    }
+    claims.require_hq_or_base_admin()?;
 
     let result = sqlx::query(
         "UPDATE users SET is_active = $1 WHERE id = $2 AND hq_id = $3"

@@ -9,7 +9,7 @@ use axum::{
 };
 use uuid::Uuid;
 
-use super::{AppError, AppResult, AppState, toggle_status_common};
+use super::{AppResult, AppState, toggle_status_common};
 use crate::models::{Claims, Course, CreateCoursePayload, UpdateStatusPayload, UpdateCoursePayload};
 
 pub async fn get_courses_handler(
@@ -30,9 +30,7 @@ pub async fn create_course_handler(
     claims: Claims,
     Json(payload): Json<CreateCoursePayload>,
 ) -> AppResult<Json<Course>> {
-    if !claims.roles.contains(&"role.hq.admin".to_string()) {
-        return Err(AppError::Forbidden("仅 HQ 管理员可创建课程".into()));
-    }
+    claims.require_hq_admin()?;
 
     let new_course = sqlx::query_as::<_, Course>(
         r#"
@@ -66,9 +64,7 @@ pub async fn update_course_handler(
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdateCoursePayload>,
 ) -> AppResult<Json<Course>> {
-    if !claims.roles.contains(&"role.hq.admin".to_string()) {
-        return Err(AppError::Forbidden("仅 HQ 管理员可更新课程".into()));
-    }
+    claims.require_hq_admin()?;
 
     let updated = sqlx::query_as::<_, Course>(
         r#"
@@ -101,9 +97,7 @@ pub async fn toggle_course_status_handler(
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdateStatusPayload>,
 ) -> AppResult<StatusCode> {
-    if !claims.roles.contains(&"role.hq.admin".to_string()) {
-        return Err(AppError::Forbidden("仅 HQ 管理员可变更课程状态".into()));
-    }
+    claims.require_hq_admin()?;
     toggle_status_common(&state.db_pool, "courses", id, claims.hq_id, payload.is_active).await
 }
 

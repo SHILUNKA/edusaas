@@ -1,3 +1,6 @@
+/* Soft UI Evolution */
+@import '/styles/soft-theme.wxss';
+
 /* pkg_customer/pages/schedule/detail/index.wxss */
 .detail-container {
   min-height: 100vh;

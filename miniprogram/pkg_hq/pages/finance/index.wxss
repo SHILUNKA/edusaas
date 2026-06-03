@@ -1,13 +1,9 @@
-/* 
- * HQ Finance MiniProgram - Soft UI Evolution Design System
- * Soft pastel colors with improved shadows and modern accessibility
- * Colors: Soft Blue #87CEEB, Soft Pink #FFB6C1, Soft Green #90EE90, Lavender #A78BFA
- */
+/* HQ Finance - Soft UI Evolution (Using Centralized Theme) */
+@import '/styles/soft-theme.wxss';
 
 page {
   background: linear-gradient(135deg, #F8FAFC 0%, #F1F5F9 100%);
   min-height: 100vh;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
 }
 
 .container {

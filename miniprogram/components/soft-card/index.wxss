@@ -1,0 +1,36 @@
+/* Soft Card Component Styles */
+@import '/styles/soft-theme.wxss';
+
+.soft-card-wrapper {
+  border-radius: 48rpx;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.soft-card-wrapper.soft-scale-hover:active {
+  transform: scale(0.98);
+}
+
+.soft-card-blue {
+  background: linear-gradient(135deg, rgba(135, 206, 235, 0.15), rgba(135, 206, 235, 0.05));
+  box-shadow: 0 16rpx 64rpx rgba(135, 206, 235, 0.15), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+}
+
+.soft-card-pink {
+  background: linear-gradient(135deg, rgba(255, 182, 193, 0.12), rgba(255, 182, 193, 0.05));
+  box-shadow: 0 16rpx 64rpx rgba(255, 182, 193, 0.15), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+}
+
+.soft-card-green {
+  background: linear-gradient(135deg, rgba(144, 238, 144, 0.12), rgba(144, 238, 144, 0.05));
+  box-shadow: 0 16rpx 64rpx rgba(144, 238, 144, 0.12), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+}
+
+.soft-card-purple {
+  background: linear-gradient(135deg, rgba(167, 139, 250, 0.15), rgba(167, 139, 250, 0.05));
+  box-shadow: 0 16rpx 64rpx rgba(167, 139, 250, 0.12), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+}
+
+.soft-card-white {
+  background: #FFFFFF;
+  box-shadow: 0 16rpx 64rpx rgba(0, 0, 0, 0.05);
+}

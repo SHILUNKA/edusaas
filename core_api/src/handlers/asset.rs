@@ -69,9 +69,7 @@ pub async fn create_asset_handler(
     claims: Claims,
     Json(payload): Json<CreateAssetPayload>,
 ) -> AppResult<Json<Asset>> {
-    if !claims.roles.contains(&"role.hq.admin".to_string()) {
-        return Err(AppError::Forbidden("hq.admin required".to_string()));
-    }
+    claims.require_hq_admin()?;
 
     let price_cents = (payload.price.unwrap_or(0.0) * 100.0) as i32;
     let status = payload.status.unwrap_or(AssetStatus::InStock);
@@ -108,9 +106,7 @@ pub async fn transfer_asset_handler(
     Path(id): Path<Uuid>,
     Json(payload): Json<TransferAssetPayload>,
 ) -> AppResult<StatusCode> {
-    if !claims.roles.contains(&"role.hq.admin".to_string()) {
-        return Err(AppError::Forbidden("hq.admin required".to_string()));
-    }
+    claims.require_hq_admin()?;
 
     let result = sqlx::query(
         "UPDATE assets SET base_id = $1, updated_at = NOW() WHERE id = $2 AND hq_id = $3",
@@ -132,9 +128,7 @@ pub async fn delete_asset_handler(
     claims: Claims,
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
-    if !claims.roles.contains(&"role.hq.admin".to_string()) {
-        return Err(AppError::Forbidden("hq.admin required".to_string()));
-    }
+    claims.require_hq_admin()?;
 
     let res = sqlx::query("DELETE FROM assets WHERE id = $1 AND hq_id = $2")
         .bind(id)

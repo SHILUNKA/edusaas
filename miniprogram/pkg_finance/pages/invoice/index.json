@@ -1,5 +1,9 @@
 {
-    "navigationBarTitleText": "发票管理",
-    "enablePullDownRefresh": true,
-    "backgroundColor": "#f5f7fa"
+  "navigationBarTitleText": "发票管理",
+  "enablePullDownRefresh": true,
+  "backgroundColor": "#f5f7fa",
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

@@ -110,6 +110,30 @@ class CustomerService {
             data: { participant_id: participantId }
         });
     }
+
+    /**
+     * C端购买课程套餐/会员（创建订单）
+     * @param {Object} params
+     * @param {string} params.name - 商品名称
+     * @param {number} params.total_amount - 金额（元）
+     * @param {string} params.description - 描述
+     */
+    async createOrder(params) {
+        return request({
+            url: '/finance/orders',
+            method: 'POST',
+            data: {
+                type: 'b2c',
+                description: params.description || params.name,
+                total_amount: params.total_amount,
+                items: [{
+                    name: params.name,
+                    quantity: 1,
+                    unit_price: params.total_amount,
+                }],
+            }
+        });
+    }
 }
 
 module.exports = new CustomerService();

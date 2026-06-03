@@ -1,4 +1,7 @@
 {
-    "navigationBarTitleText": "课程详情",
-    "usingComponents": {}
+  "navigationBarTitleText": "课程详情",
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

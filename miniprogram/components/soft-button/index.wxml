@@ -1,0 +1,7 @@
+<!-- Soft Button Component -->
+<view class="soft-button-wrapper soft-button-{{variant}} soft-button-{{size}} {{disabled ? 'soft-button-disabled' : ''}} {{customClass}}" 
+      bindtap="onButtonClick">
+  <view wx:if="{{icon}}" class="soft-button-icon">{{icon}}</view>
+  <text class="soft-button-text">{{text}}</text>
+  <slot></slot>
+</view>

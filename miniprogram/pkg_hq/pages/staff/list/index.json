@@ -1,4 +1,7 @@
 {
-    "navigationBarTitleText": "人员风控中心",
-    "usingComponents": {}
+    "navigationBarTitleText": "员工列表",
+    "usingComponents": {
+        "soft-card": "/components/soft-card/index",
+        "soft-button": "/components/soft-button/index"
+    }
 }

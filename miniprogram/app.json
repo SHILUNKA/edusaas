@@ -33,7 +33,8 @@
         "pages/finance/index",
         "pages/staff/index",
         "pages/report/depth/index",
-        "pages/notice/send/index"
+        "pages/notice/send/index",
+        "pages/equipment/index"
       ]
     },
     {

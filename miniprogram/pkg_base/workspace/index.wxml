@@ -1,110 +1,162 @@
-<view class="workspace-container">
+<view class="soft-bg-page" style="min-height: 100vh; position: relative;">
+  
   <!-- 自定义顶部导航背景 (装饰用) -->
-  <view class="custom-header-bg"></view>
+  <view style="position: absolute; top: 0; left: 0; width: 100%; height: 300rpx; background: linear-gradient(135deg, #87CEEB 0%, #A78BFA 100%); z-index: 0; border-bottom-left-radius: 40rpx; border-bottom-right-radius: 40rpx; box-shadow: 0 16rpx 64rpx rgba(135, 206, 235, 0.2);"></view>
 
-  <view class="content-wrapper">
+  <view style="position: relative; z-index: 1; padding: 100rpx 48rpx 40rpx;">
+    
     <!-- 头部问候 -->
-    <view class="header-section">
+    <view class="soft-flex soft-justify-between soft-items-center" style="margin-bottom: 48rpx; color: white;">
       <view>
-        <view class="title">管理工作台</view>
-        <view class="subtitle">Management Workspace</view>
+        <view class="soft-text-3xl soft-font-bold" style="margin-bottom: 8rpx;">管理工作台</view>
       </view>
-      <view class="user-avatar">
+      <view style="width: 80rpx; height: 80rpx; background: rgba(255,255,255,0.25); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 40rpx; backdrop-filter: blur(8px);">
         <text>🧑‍💼</text>
       </view>
     </view>
 
     <!-- 1. 待办审批核心区 -->
-    <view class="section-title">✨ 待我审批</view>
-    <view class="approval-cards">
-      <view class="approval-item" bindtap="onNavTo" data-url="/pkg_base/pages/approval/list/index?type=discount">
-        <view class="icon-circle blue">
-          <text>🏷️</text>
-        </view>
-        <view class="info">
-          <text class="count">{{approvals.discount || 0}}</text>
-          <text class="label">特价/折扣</text>
-        </view>
-      </view>
+    <view class="soft-text-lg soft-font-bold soft-text-color" style="margin-bottom: 32rpx;">待我审批</view>
+    <view style="display: flex; flex-wrap: wrap; justify-content: space-between; margin-bottom: 48rpx; gap: 24rpx;">
       
-      <view class="approval-item" bindtap="onNavTo" data-url="/pkg_base/pages/approval/list/index?type=refund">
-        <view class="icon-circle red">
-          <text>💸</text>
+      <!-- 特价/折扣审批卡片 -->
+      <soft-card variant="blue" padding="md" custom-class="approval-card" bindcardclick="onNavTo" data-url="/pkg_base/pages/approval/list/index?type=discount">
+        <view class="soft-flex soft-items-center">
+          <view class="approval-icon-block approval-icon-blue">
+            <text class="approval-icon-text">折扣</text>
+          </view>
+          <view class="soft-flex soft-flex-col">
+            <text class="soft-text-3xl soft-font-bold soft-text-color" style="line-height: 1.2;">{{approvals.discount || 0}}</text>
+            <text class="soft-text-xs soft-text-muted" style="margin-top: 4rpx;">特价/折扣</text>
+          </view>
         </view>
-        <view class="info">
-          <text class="count">{{approvals.refund || 0}}</text>
-          <text class="label">退费申请</text>
-        </view>
-      </view>
+      </soft-card>
 
-      <view class="approval-item" bindtap="onNavTo" data-url="/pkg_base/pages/approval/list/index?type=expense">
-        <view class="icon-circle orange">
-          <text>🧾</text>
+      <!-- 退费申请审批卡片 -->
+      <soft-card variant="pink" padding="md" custom-class="approval-card" bindcardclick="onNavTo" data-url="/pkg_base/pages/approval/list/index?type=refund">
+        <view class="soft-flex soft-items-center">
+          <view class="approval-icon-block approval-icon-pink">
+            <text class="approval-icon-text">退费</text>
+          </view>
+          <view class="soft-flex soft-flex-col">
+            <text class="soft-text-3xl soft-font-bold soft-text-color" style="line-height: 1.2;">{{approvals.refund || 0}}</text>
+            <text class="soft-text-xs soft-text-muted" style="margin-top: 4rpx;">退费申请</text>
+          </view>
         </view>
-        <view class="info">
-          <text class="count">{{approvals.expense || 0}}</text>
-          <text class="label">报销/支出</text>
-        </view>
-      </view>
+      </soft-card>
 
-      <view class="approval-item" bindtap="onNavTo" data-url="/pkg_base/pages/approval/list/index?type=leave">
-        <view class="icon-circle purple">
-          <text>📅</text>
+      <!-- 报销/支出审批卡片 -->
+      <soft-card variant="green" padding="md" custom-class="approval-card" bindcardclick="onNavTo" data-url="/pkg_base/pages/approval/list/index?type=expense">
+        <view class="soft-flex soft-items-center">
+          <view class="approval-icon-block approval-icon-green">
+            <text class="approval-icon-text">报销</text>
+          </view>
+          <view class="soft-flex soft-flex-col">
+            <text class="soft-text-3xl soft-font-bold soft-text-color" style="line-height: 1.2;">{{approvals.expense || 0}}</text>
+            <text class="soft-text-xs soft-text-muted" style="margin-top: 4rpx;">报销/支出</text>
+          </view>
         </view>
-        <view class="info">
-          <text class="count">{{approvals.leave || 0}}</text>
-          <text class="label">请假/考勤</text>
+      </soft-card>
+
+      <!-- 请假/考勤审批卡片 -->
+      <soft-card variant="purple" padding="md" custom-class="approval-card" bindcardclick="onNavTo" data-url="/pkg_base/pages/approval/list/index?type=leave">
+        <view class="soft-flex soft-items-center">
+          <view class="approval-icon-block approval-icon-purple">
+            <text class="approval-icon-text">请假</text>
+          </view>
+          <view class="soft-flex soft-flex-col">
+            <text class="soft-text-3xl soft-font-bold soft-text-color" style="line-height: 1.2;">{{approvals.leave || 0}}</text>
+            <text class="soft-text-xs soft-text-muted" style="margin-top: 4rpx;">请假/考勤</text>
+          </view>
         </view>
-      </view>
+      </soft-card>
+
     </view>
 
     <!-- 2. 经营风险预警 -->
-    <view class="section-title warning-title">
-      <text>🛡️ 风险监控</text>
-      <view class="status-tag {{risks.length > 0 ? 'danger' : 'success'}}">
+    <view class="soft-flex soft-items-center soft-justify-between" style="margin-bottom: 32rpx; margin-top: 48rpx;">
+      <text class="soft-text-lg soft-font-bold soft-text-color">风险监控</text>
+      <view class="soft-badge soft-badge-{{risks.length > 0 ? 'error' : 'success'}}" style="font-size: 22rpx;">
         {{risks.length > 0 ? risks.length + '项异常' : '运行平稳'}}
       </view>
     </view>
     
-    <view class="risk-list" wx:if="{{risks.length > 0}}">
-      <view class="risk-item" wx:for="{{risks}}" wx:key="id">
-        <text class="risk-icon">⚠️</text>
-        <view class="risk-content">
-          <text class="risk-text">{{item.text}}</text>
-          <text class="risk-desc">{{item.desc}}</text>
+    <!-- 风险列表 -->
+    <soft-card variant="white" padding="md" wx:if="{{risks.length > 0}}">
+      <view wx:for="{{risks}}" wx:key="id" style="display: flex; align-items: center; padding: 24rpx 0; border-bottom: 2rpx solid #f1f5f9;">
+        <view class="risk-dot"></view>
+        <view class="soft-flex soft-flex-col" style="flex: 1;">
+          <text class="soft-text-base soft-font-medium soft-text-color">{{item.text}}</text>
+          <text class="soft-text-xs" style="color: #ef4444; margin-top: 4rpx;">{{item.desc}}</text>
         </view>
-        <button class="handle-btn" size="mini">处理</button>
+        <view style="padding: 8rpx 24rpx; border-radius: 16rpx; border: 2rpx solid #e2e8f0; font-size: 24rpx; color: #64748b; background: white;">
+          处理
+        </view>
       </view>
-    </view>
-    <view class="empty-state" wx:else>
-      <text class="empty-icon">✅</text>
-      <text class="empty-text">当前无经营风险，请保持！</text>
-    </view>
+    </soft-card>
+
+    <!-- 空状态 -->
+    <soft-card variant="white" padding="lg" wx:else>
+      <view class="soft-flex soft-flex-col soft-items-center">
+        <view class="ok-icon"></view>
+        <text class="soft-text-base" style="color: #16a34a; margin-top: 16rpx;">当前无经营风险</text>
+      </view>
+    </soft-card>
 
     <!-- 3. 管理工具箱 -->
-    <view class="section-title">🛠️ 管理工具</view>
-    <view class="tools-grid">
-      <view class="tool-item" bindtap="onNavTo" data-url="/pkg_base/pages/finance/index">
-        <view class="tool-icon" style="background: #e0f2fe; color: #0284c7">💰</view>
-        <text class="tool-name">财务中心</text>
+    <view class="soft-text-lg soft-font-bold soft-text-color" style="margin-bottom: 32rpx; margin-top: 48rpx;">管理工具</view>
+    <soft-card variant="white" padding="lg">
+      <view style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 32rpx;">
+        
+        <view class="soft-flex soft-flex-col soft-items-center" bindtap="onNavTo" data-url="/pkg_base/pages/finance/index">
+          <view class="tool-icon-block tool-icon-blue">
+            <text class="tool-icon-text">财务</text>
+          </view>
+          <text class="soft-text-xs soft-text-muted">财务中心</text>
+        </view>
+
+        <view class="soft-flex soft-flex-col soft-items-center" bindtap="onNavTo" data-url="/pkg_base/pages/staff/index">
+          <view class="tool-icon-block tool-icon-purple">
+            <text class="tool-icon-text">人事</text>
+          </view>
+          <text class="soft-text-xs soft-text-muted">人事管理</text>
+        </view>
+
+        <view class="soft-flex soft-flex-col soft-items-center" bindtap="onNavTo" data-url="/pkg_base/pages/report/depth/index">
+          <view class="tool-icon-block tool-icon-green">
+            <text class="tool-icon-text">报表</text>
+          </view>
+          <text class="soft-text-xs soft-text-muted">深度报表</text>
+        </view>
+
+        <view class="soft-flex soft-flex-col soft-items-center" bindtap="onNavTo" data-url="/pkg_base/pages/notice/send/index">
+          <view class="tool-icon-block tool-icon-pink">
+            <text class="tool-icon-text">通知</text>
+          </view>
+          <text class="soft-text-xs soft-text-muted">发布通知</text>
+        </view>
+
       </view>
-      <view class="tool-item" bindtap="onNavTo" data-url="/pkg_base/pages/staff/index">
-        <view class="tool-icon" style="background: #f3e8ff; color: #9333ea">👥</view>
-        <text class="tool-name">人事管理</text>
-      </view>
-      <view class="tool-item" bindtap="onNavTo" data-url="/pkg_base/pages/report/depth/index">
-        <view class="tool-icon" style="background: #dcfce7; color: #16a34a">📈</view>
-        <text class="tool-name">深度报表</text>
-      </view>
-      <view class="tool-item" bindtap="onNavTo" data-url="/pkg_base/pages/notice/send/index">
-        <view class="tool-icon" style="background: #ffedd5; color: #ea580c">📢</view>
-        <text class="tool-name">发布通知</text>
-      </view>
+    </soft-card>
+
+    <!-- 设备状态快速查看 -->
+    <view wx:if="{{faultCount > 0}}" style="margin-top: 32rpx;">
+      <view class="soft-text-lg soft-font-bold soft-text-color" style="margin-bottom: 24rpx;">设备告警</view>
+      <soft-card variant="white" padding="md" bindcardclick="onNavTo" data-url="/pkg_base/pages/equipment/index">
+        <view class="soft-flex soft-items-center">
+          <view class="fault-alert-icon"></view>
+          <view class="soft-flex soft-flex-col" style="flex: 1;">
+            <text class="soft-text-base soft-font-bold soft-text-color">{{faultCount}} 台设备有故障待处理</text>
+            <text class="soft-text-xs soft-text-muted" style="margin-top: 4rpx;">点击查看并处理故障记录</text>
+          </view>
+          <text style="color: #ef4444; font-size: 32rpx;">›</text>
+        </view>
+      </soft-card>
     </view>
 
   </view>
 
-  <!-- 底部导航 (固定) -->
-  <view style="height: 180rpx;"></view> <!-- 占位符 -->
+  <!-- 底部导航占位符 -->
+  <view style="height: 180rpx;"></view>
   <dynamic-tab-bar selected="{{1}}"></dynamic-tab-bar>
 </view>

@@ -1,6 +1,6 @@
 Page({
   data: {},
-  onLoad(options) {
-    console.log('Page loaded:', options);
-  }
+  goShop() {
+    wx.navigateTo({ url: '/pkg_customer/pages/shop/index' });
+  },
 });

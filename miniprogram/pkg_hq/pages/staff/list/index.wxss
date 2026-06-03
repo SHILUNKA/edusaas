@@ -54,7 +54,10 @@
 
 /* 2. Risk Card */
 .risk-card {
-  margin: -40rpx 24rpx 24rpx; /* Overlap header */
+  margin: -40rpx 24rpx 24rpx; /* Soft UI Evolution */
+@import '/styles/soft-theme.wxss';
+
+/*  pkg_hq/pages/staff/list/index.wxss */
   background: #fff;
   border-radius: 16rpx;
   padding: 24rpx;

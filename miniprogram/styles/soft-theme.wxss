@@ -1,0 +1,339 @@
+/**
+ * Soft UI Evolution - MiniProgram Design System
+ * 柔和UI设计系统 - 小程序全局样式
+ * 
+ * 统一设计风格:基于 HQ Finance 页面的 Soft UI 设计系统
+ */
+
+/* ============================================
+   🎨 Color Palette - 柔和色彩系统
+   ============================================ */
+
+page {
+  /* Primary Soft Colors */
+  --soft-blue: #87CEEB;
+  --soft-pink: #FFB6C1;
+  --soft-green: #90EE90;
+  --soft-lavender: #A78BFA;
+  --soft-peach: #FECACA;
+  
+  /* Neutral Colors */
+  --color-background: #F8FAFC;
+  --color-card-bg: #FFFFFF;
+  --color-text: #334155;
+  --color-text-muted: #64748B;
+  --color-border: #E2E8F0;
+  
+  /* Semantic Colors */
+  --color-success: #10B981;
+  --color-warning: #F59E0B;
+  --color-error: #EF4444;
+  --color-info: #3B82F6;
+}
+
+/* ============================================
+   🌈 Background Gradients - 渐变背景
+   ============================================ */
+
+.soft-bg-page {
+  background: linear-gradient(135deg, #F8FAFC 0%, #F1F5F9 100%);
+}
+
+.soft-bg-blue {
+  background: linear-gradient(135deg, rgba(135, 206, 235, 0.15), rgba(135, 206, 235, 0.05));
+}
+
+.soft-bg-pink {
+  background: linear-gradient(135deg, rgba(255, 182, 193, 0.12), rgba(255, 182, 193, 0.05));
+}
+
+.soft-bg-green {
+  background: linear-gradient(135deg, rgba(144, 238, 144, 0.12), rgba(144, 238, 144, 0.05));
+}
+
+.soft-bg-purple {
+  background: linear-gradient(135deg, rgba(167, 139, 250, 0.15), rgba(167, 139, 250, 0.05));
+}
+
+.soft-bg-peach {
+  background: linear-gradient(135deg, rgba(254, 202, 202, 0.2), rgba(254, 202, 202, 0.08));
+}
+
+/* Button Gradients */
+.soft-gradient-btn-blue {
+  background: linear-gradient(135deg, #87CEEB, #A78BFA);
+}
+
+.soft-gradient-btn-pink {
+  background: linear-gradient(135deg, #FFB6C1, #FECACA);
+}
+
+.soft-gradient-btn-green {
+  background: linear-gradient(135deg, #90EE90, #34D399);
+}
+
+/* ============================================
+   💫 Shadows - 柔和阴影
+   ============================================ */
+
+.soft-shadow-card-blue {
+  box-shadow: 0 16rpx 64rpx rgba(135, 206, 235, 0.15), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+}
+
+.soft-shadow-card-pink {
+  box-shadow: 0 16rpx 64rpx rgba(255, 182, 193, 0.15), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+}
+
+.soft-shadow-card-green {
+  box-shadow: 0 16rpx 64rpx rgba(144, 238, 144, 0.12), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+}
+
+.soft-shadow-card-purple {
+  box-shadow: 0 16rpx 64rpx rgba(167, 139, 250, 0.12), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+}
+
+.soft-shadow-md {
+  box-shadow: 0 16rpx 64rpx rgba(0, 0, 0, 0.05);
+}
+
+.soft-shadow-button-blue {
+  box-shadow: 0 8rpx 30rpx rgba(135, 206, 235, 0.3);
+}
+
+.soft-shadow-button-pink {
+  box-shadow: 0 8rpx 30rpx rgba(255, 182, 193, 0.3);
+}
+
+.soft-shadow-button-green {
+  box-shadow: 0 8rpx 30rpx rgba(144, 238, 144, 0.3);
+}
+
+/* ============================================
+   📐 Border Radius - 圆角
+   ============================================ */
+
+.soft-radius-sm { border-radius: 24rpx; }
+.soft-radius-md { border-radius: 32rpx; }
+.soft-radius-lg { border-radius: 40rpx; }
+.soft-radius-xl { border-radius: 48rpx; }
+.soft-radius-2xl { border-radius: 64rpx; }
+.soft-radius-3xl { border-radius: 96rpx; }
+.soft-radius-full { border-radius: 9999rpx; }
+
+/* ============================================
+   🎭 Typography - 字体系统
+   ============================================ */
+
+.soft-text-xs { font-size: 24rpx; }
+.soft-text-sm { font-size: 28rpx; }
+.soft-text-base { font-size: 32rpx; }
+.soft-text-lg { font-size: 36rpx; }
+.soft-text-xl { font-size: 40rpx; }
+.soft-text-2xl { font-size: 48rpx; }
+.soft-text-3xl { font-size: 60rpx; }
+.soft-text-4xl { font-size: 72rpx; }
+
+.soft-font-normal { font-weight: 400; }
+.soft-font-medium { font-weight: 500; }
+.soft-font-semibold { font-weight: 600; }
+.soft-font-bold { font-weight: 700; }
+.soft-font-black { font-weight: 900; }
+
+/* ============================================
+   📦 Spacing - 间距系统
+   ============================================ */
+
+.soft-p-xs { padding: 8rpx; }
+.soft-p-sm { padding: 16rpx; }
+.soft-p-md { padding: 32rpx; }
+.soft-p-lg { padding: 48rpx; }
+.soft-p-xl { padding: 64rpx; }
+.soft-p-2xl { padding: 96rpx; }
+
+.soft-px-xs { padding-left: 8rpx; padding-right: 8rpx; }
+.soft-px-sm { padding-left: 16rpx; padding-right: 16rpx; }
+.soft-px-md { padding-left: 32rpx; padding-right: 32rpx; }
+.soft-px-lg { padding-left: 48rpx; padding-right: 48rpx; }
+
+.soft-py-xs { padding-top: 8rpx; padding-bottom: 8rpx; }
+.soft-py-sm { padding-top: 16rpx; padding-bottom: 16rpx; }
+.soft-py-md { padding-top: 32rpx; padding-bottom: 32rpx; }
+.soft-py-lg { padding-top: 48rpx; padding-bottom: 48rpx; }
+
+.soft-m-xs { margin: 8rpx; }
+.soft-m-sm { margin: 16rpx; }
+.soft-m-md { margin: 32rpx; }
+.soft-m-lg { margin: 48rpx; }
+.soft-m-xl { margin: 64rpx; }
+
+.soft-gap-xs { gap: 8rpx; }
+.soft-gap-sm { gap: 16rpx; }
+.soft-gap-md { gap: 32rpx; }
+.soft-gap-lg { gap: 48rpx; }
+.soft-gap-xl { gap: 64rpx; }
+
+/* ============================================
+   🎨 Component Styles - 组件样式
+   ============================================ */
+
+/* Soft Card */
+.soft-card {
+  background: #FFFFFF;
+  border-radius: 48rpx;
+  padding: 48rpx;
+  box-shadow: 0 16rpx 64rpx rgba(0, 0, 0, 0.05);
+  transition: all 0.3s ease;
+}
+
+.soft-card-blue {
+  background: linear-gradient(135deg, rgba(135, 206, 235, 0.15), rgba(135, 206, 235, 0.05));
+  box-shadow: 0 16rpx 64rpx rgba(135, 206, 235, 0.15), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+  border-radius: 48rpx;
+  padding: 48rpx;
+}
+
+.soft-card-pink {
+  background: linear-gradient(135deg, rgba(255, 182, 193, 0.12), rgba(255, 182, 193, 0.05));
+  box-shadow: 0 16rpx 64rpx rgba(255, 182, 193, 0.15), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+  border-radius: 48rpx;
+  padding: 48rpx;
+}
+
+.soft-card-green {
+  background: linear-gradient(135deg, rgba(144, 238, 144, 0.12), rgba(144, 238, 144, 0.05));
+  box-shadow: 0 16rpx 64rpx rgba(144, 238, 144, 0.12), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+  border-radius: 48rpx;
+  padding: 48rpx;
+}
+
+.soft-card-purple {
+  background: linear-gradient(135deg, rgba(167, 139, 250, 0.15), rgba(167, 139, 250, 0.05));
+  box-shadow: 0 16rpx 64rpx rgba(167, 139, 250, 0.12), 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
+  border-radius: 48rpx;
+  padding: 48rpx;
+}
+
+/* Soft Button */
+.soft-button {
+  border-radius: 24rpx;
+  padding: 20rpx 48rpx;
+  font-weight: 700;
+  color: #FFFFFF;
+  text-align: center;
+  transition: all 0.3s ease;
+}
+
+.soft-button-blue {
+  background: linear-gradient(135deg, #87CEEB, #A78BFA);
+  box-shadow: 0 8rpx 30rpx rgba(135, 206, 235, 0.3);
+}
+
+.soft-button-pink {
+  background: linear-gradient(135deg, #FFB6C1, #FECACA);
+  box-shadow: 0 8rpx 30rpx rgba(255, 182, 193, 0.3);
+}
+
+.soft-button-green {
+  background: linear-gradient(135deg, #90EE90, #34D399);
+  box-shadow: 0 8rpx 30rpx rgba(144, 238, 144, 0.3);
+}
+
+.soft-button-sm {
+  padding: 16rpx 32rpx;
+  font-size: 28rpx;
+}
+
+.soft-button-md {
+  padding: 20rpx 48rpx;
+  font-size: 30rpx;
+}
+
+.soft-button-lg {
+  padding: 24rpx 64rpx;
+  font-size: 32rpx;
+}
+
+/* Soft Badge */
+.soft-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 24rpx;
+  padding: 8rpx 24rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.soft-badge-success {
+  background: rgba(16, 185, 129, 0.1);
+  color: #10B981;
+  border: 3rpx solid rgba(16, 185, 129, 0.3);
+}
+
+.soft-badge-warning {
+  background: rgba(245, 158, 11, 0.1);
+  color: #F59E0B;
+  border: 3rpx solid rgba(245, 158, 11, 0.3);
+}
+
+.soft-badge-error {
+  background: rgba(239, 68, 68, 0.1);
+  color: #EF4444;
+  border: 3rpx solid rgba(239, 68, 68, 0.3);
+}
+
+.soft-badge-info {
+  background: rgba(59, 130, 246, 0.1);
+  color: #3B82F6;
+  border: 3rpx solid rgba(59, 130, 246, 0.3);
+}
+
+.soft-badge-neutral {
+  background: #F1F5F9;
+  color: #64748B;
+  border: 3rpx solid #E2E8F0;
+}
+
+/* Soft Input */
+.soft-input {
+  width: 100%;
+  padding: 24rpx;
+  border-radius: 24rpx;
+  border: 4rpx solid #E2E8F0;
+  font-weight: 600;
+  color: #334155;
+  background-color: #FFFFFF;
+  transition: all 0.3s ease;
+}
+
+.soft-input:focus {
+  border-color: #87CEEB;
+  box-shadow: 0 0 0 6rpx rgba(135, 206, 235, 0.1);
+}
+
+/* ============================================
+   ⏱️ Animations - 动画效果
+   ============================================ */
+
+.soft-transition {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.soft-scale-hover:active {
+  transform: scale(0.98);
+}
+
+/* ============================================
+   🎯 Utility Classes - 工具类
+   ============================================ */
+
+.soft-text-color { color: #334155; }
+.soft-text-muted { color: #64748B; }
+.soft-bg-white { background-color: #FFFFFF; }
+.soft-border { border-color: #E2E8F0; }
+
+/* Flexbox utilities */
+.soft-flex { display: flex; }
+.soft-flex-col { flex-direction: column; }
+.soft-items-center { align-items: center; }
+.soft-justify-between { justify-content: space-between; }
+.soft-justify-center { justify-content: center; }

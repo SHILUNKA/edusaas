@@ -10,6 +10,8 @@
 
 -- 启用 UUID 扩展
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+-- 启用 pgcrypto（用于生成与后端 bcrypt 兼容的密码哈希）
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- 1. 创建自动更新 updated_at 的函数
 CREATE OR REPLACE FUNCTION update_updated_at_column()
@@ -574,16 +576,16 @@ BEGIN
     INSERT INTO roles (hq_id, name_key, description_key) VALUES (v_hq_id, 'role.teacher', '校区-教师');
 
     -- 4. 创建超级管理员 (HQ Admin)
-    -- ⚠️ 注意: 这里的 password_hash 是 bcrypt('password123') 的结果
-    -- 如果你后端用的是其他加密方式，请更新这里的 hash
+    -- ⚠️ 密码: password123 —— 通过 pgcrypto 的 crypt() 现场生成 bcrypt 哈希，
+    --    与后端 bcrypt crate 的验证逻辑兼容 ($2a$ 格式)。首次登录后请立即修改。
     INSERT INTO users (hq_id, base_id, email, password_hash, full_name, is_active, staff_status)
     VALUES (
-        v_hq_id, 
-        NULL, 
-        'admin@edusaas.com', 
-        '$2a$12$MQ.d/i.2.1/i.2.1/i.2.1/i.2.1/i.2.1/i.2.1/i.2.1/i.2.1', -- 示例Hash (实际上你需要用真实后端的Hash逻辑替换)
-        'Super Admin', 
-        true, 
+        v_hq_id,
+        NULL,
+        'admin@edusaas.com',
+        crypt('password123', gen_salt('bf', 12)),
+        'Super Admin',
+        true,
         'active'
     ) RETURNING id INTO v_user_id;
 
@@ -755,7 +757,7 @@ DROP TRIGGER IF EXISTS update_customers_updated_at_on_ext ON customers;
 CREATE TRIGGER update_customers_updated_at_on_ext BEFORE UPDATE ON customers
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
-DROP TRIGGER IF NOT EXISTS update_sales_performance_updated_at ON sales_performance;
+DROP TRIGGER IF EXISTS update_sales_performance_updated_at ON sales_performance;
 CREATE TRIGGER update_sales_performance_updated_at BEFORE UPDATE ON sales_performance
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 

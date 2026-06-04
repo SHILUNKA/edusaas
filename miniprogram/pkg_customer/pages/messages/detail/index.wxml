@@ -1,5 +1,19 @@
 <view class="container">
-  <view style="padding: 100rpx; text-align: center;">
-    <text>页面开发中...</text>
+  <view wx:if="{{loading}}" class="loading-state"><text>加载中...</text></view>
+
+  <block wx:elif="{{notice}}">
+    <view class="card">
+      <text class="notice-title">{{notice.title}}</text>
+      <text class="notice-time">{{notice.created_at}}</text>
+      <view class="divider"></view>
+      <text class="notice-content">{{notice.content}}</text>
+    </view>
+  </block>
+
+  <view wx:elif="{{!loading}}" class="empty-state">
+    <view class="empty-icon-block"></view>
+    <text class="empty-text">消息不存在</text>
   </view>
+
+  <view class="back-btn" bindtap="goBack">返回</view>
 </view>

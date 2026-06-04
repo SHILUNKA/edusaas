@@ -8,3 +8,8 @@
 # Docker Volumes (防止本地挂载的数据被提交)
 uploads/
 postgres_data/
+
+# 生产密钥文件，绝不提交（仅提交 .env.example 样例）
+.env
+.env.*
+!.env.example

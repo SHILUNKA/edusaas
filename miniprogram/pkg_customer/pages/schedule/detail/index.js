@@ -1,55 +1,38 @@
 // pkg_customer/pages/schedule/detail/index.js
+const CustomerService = require('../../../services/CustomerService');
+
+const STATUS_LABELS = {
+  upcoming: '待上课', signed_in: '已签到', completed: '已完成', cancelled: '已取消',
+};
+
 Page({
-    data: {
-        classId: '',
-        classDetail: null,
-        loading: true
-    },
+  data: { classId: '', participantId: '', classDetail: null, loading: true, loadFailed: false },
 
-    onLoad(options) {
-        const { id } = options;
-        if (id) {
-            this.setData({ classId: id });
-            this.loadClassDetail();
-        }
-    },
+  onLoad(options) {
+    const { id, participant_id } = options;
+    this.setData({ classId: id, participantId: participant_id });
+    if (id) this.loadClassDetail();
+  },
 
-    async loadClassDetail() {
-        try {
-            wx.showLoading({ title: '加载中...' });
-
-            // TODO: 调用实际API
-            // const result = await request.get(`/api/v1/customer/classes/${this.data.classId}`);
-
-            // 模拟数据
-            const classDetail = {
-                id: this.data.classId,
-                course_name: '航天科学启蒙A',
-                start_time: '2026-01-06 14:00',
-                end_time: '2026-01-06 15:30',
-                room_name: '创客教室1',
-                teacher_name: '张老师',
-                enrollment: {
-                    status: 'signed_in',
-                    signed_in_at: '2026-01-06 13:55',
-                    teacher_feedback: '课堂表现优秀，积极参与讨论',
-                    rating: 5,
-                    photos: []
-                }
-            };
-
-            this.setData({
-                classDetail,
-                loading: false
-            });
-        } catch (error) {
-            console.error('Failed to load class detail:', error);
-            wx.showToast({
-                title: '加载失败',
-                icon: 'none'
-            });
-        } finally {
-            wx.hideLoading();
-        }
+  async loadClassDetail() {
+    try {
+      wx.showLoading({ title: '加载中...' });
+      const result = await CustomerService.getSchedule({ participant_id: this.data.participantId });
+      const classes = result?.classes || result || [];
+      const classDetail = classes.find(c => c.id === this.data.classId);
+      if (classDetail) {
+        this.setData({
+          classDetail: { ...classDetail, statusLabel: STATUS_LABELS[classDetail.status] || classDetail.status },
+          loading: false,
+        });
+      } else {
+        this.setData({ loading: false, loadFailed: true });
+      }
+    } catch (error) {
+      console.error('Failed to load class detail:', error);
+      this.setData({ loading: false, loadFailed: true });
+    } finally {
+      wx.hideLoading();
     }
+  },
 });

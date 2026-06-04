@@ -1,5 +1,9 @@
 {
-    "navigationBarTitleText": "人事管理",
-    "enablePullDownRefresh": true,
-    "backgroundColor": "#f8fafc"
+  "navigationBarTitleText": "人事管理",
+  "enablePullDownRefresh": true,
+  "backgroundColor": "#f8fafc",
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

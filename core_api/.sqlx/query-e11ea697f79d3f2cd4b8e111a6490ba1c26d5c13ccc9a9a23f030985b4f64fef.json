@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE orders SET \n            event_date = COALESCE($1, event_date), \n            expected_attendees = COALESCE($2, expected_attendees), \n            total_amount_cents = COALESCE($3, total_amount_cents) \n        WHERE id = $4 AND base_id = $5 AND paid_amount_cents = 0\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Int4",
+        "Int4",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e11ea697f79d3f2cd4b8e111a6490ba1c26d5c13ccc9a9a23f030985b4f64fef"
+}

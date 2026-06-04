@@ -11,7 +11,8 @@ Page({
             expense: 0,
             leave: 0
         },
-        risks: []
+        risks: [],
+        faultCount: 0,
     },
 
     onShow() {
@@ -22,19 +23,27 @@ Page({
     async loadData() {
         this.setData({ loading: true });
 
-        try {
-            const res = await api.get('/api/v1/base/workspace/overview');
-            if (res) {
-                this.setData({
-                    approvals: res.approvals,
-                    risks: res.risks,
-                    loading: false
-                });
-            }
-        } catch (err) {
-            console.error('加载工作台数据失败', err);
-            // 加载失败时保持 loading false, 避免卡死，可以显示重试按钮
-            this.setData({ loading: false });
+        const [overview, equipment] = await Promise.allSettled([
+            api.get('/api/v1/base/workspace/overview'),
+            api.get('/api/v1/base/equipment/fault-reports'),
+        ]);
+
+        const res = overview.status === 'fulfilled' ? overview.value : null;
+        const faultReports = equipment.status === 'fulfilled' ? equipment.value : [];
+
+        const faultCount = Array.isArray(faultReports)
+            ? faultReports.filter(f => !f.resolved_at).length
+            : 0;
+
+        if (res) {
+            this.setData({
+                approvals: res.approvals,
+                risks: res.risks,
+                faultCount,
+                loading: false
+            });
+        } else {
+            this.setData({ faultCount, loading: false });
             wx.showToast({ title: '数据加载失败', icon: 'none' });
         }
     },

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT type::TEXT as \"type_!\", COUNT(*) as \"count!\"\n        FROM orders\n        WHERE base_id = $1 AND status = 'paid'\n        GROUP BY type\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "type_!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "8c2fe624ed6f30defc161f1e6c0feed5dcad0df45931a9e7b2729dc05f4b4c4c"
+}

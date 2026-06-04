@@ -1,6 +1,5 @@
 /*
- * src/handlers/procurement.rs
- * (★ V5.3 - 修复: 初始化缺失字段 ★)
+ * src/handlers/procurement.rs — 采购管理 (P6: 迁移至 AppError)
  */
 use axum::{
     extract::{Path, State},
@@ -10,56 +9,34 @@ use axum::{
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::AppState;
+use super::{AppError, AppResult, AppState};
 use crate::models::{
-    Claims,
-    CreateProcurementPayload, ProcurementItem, ProcurementOrder, ProcurementStatus,
-    UpdateProcurementStatusPayload,
+    Claims, CreateProcurementPayload, ProcurementItem, ProcurementOrder,
+    ProcurementStatus, UpdateProcurementStatusPayload,
 };
 
-// (POST) 提交采购申请
 pub async fn create_procurement_order(
     State(state): State<AppState>,
     claims: Claims,
     Json(payload): Json<CreateProcurementPayload>,
-) -> Result<Json<ProcurementOrder>, StatusCode> {
+) -> AppResult<Json<ProcurementOrder>> {
     let hq_id = claims.hq_id;
+    let base_id = claims.base_id
+        .ok_or_else(|| AppError::Forbidden("需要 base_id".into()))?;
 
-    // 1. 必须是基地用户
-    let base_id = match claims.base_id {
-        Some(id) => id,
-        None => return Err(StatusCode::FORBIDDEN),
-    };
+    let mut tx = state.db_pool.begin().await?;
 
-    let mut tx = state
-        .db_pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    let submit_note_clone = payload.submit_note.clone();
-
-    // 2. 创建主订单
     let order_id: Uuid = sqlx::query_scalar(
-        r#"
-        INSERT INTO procurement_orders (hq_id, base_id, applicant_id, status, submit_note)
-        VALUES ($1, $2, $3, 'pending', $4)
-        RETURNING id
-        "#,
+        "INSERT INTO procurement_orders (hq_id, base_id, applicant_id, status, submit_note) VALUES ($1, $2, $3, 'pending', $4) RETURNING id",
     )
     .bind(hq_id)
     .bind(base_id)
     .bind(Uuid::parse_str(&claims.sub).unwrap_or_default())
-    .bind(submit_note_clone)
+    .bind(&payload.submit_note)
     .fetch_one(&mut *tx)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to create order: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
-    // 3. 插入明细
-    for item in payload.items {
+    for item in &payload.items {
         sqlx::query(
             "INSERT INTO procurement_items (order_id, material_id, quantity) VALUES ($1, $2, $3)",
         )
@@ -67,18 +44,11 @@ pub async fn create_procurement_order(
         .bind(item.material_id)
         .bind(item.quantity)
         .execute(&mut *tx)
-        .await
-        .map_err(|e| {
-            tracing::error!("Failed to insert item: {}", e);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+        .await?;
     }
 
-    tx.commit()
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit().await?;
 
-    // 4. 返回
     Ok(Json(ProcurementOrder {
         id: order_id,
         hq_id,
@@ -88,7 +58,6 @@ pub async fn create_procurement_order(
         status: ProcurementStatus::Pending,
         submit_note: payload.submit_note,
         reject_reason: None,
-        // (★ 修复: 初始化新字段)
         logistics_company: None,
         tracking_number: None,
         created_at: chrono::Utc::now(),
@@ -96,18 +65,13 @@ pub async fn create_procurement_order(
     }))
 }
 
-// (GET) 获取采购单列表
 pub async fn get_procurement_orders(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<Vec<ProcurementOrder>>, StatusCode> {
+) -> AppResult<Json<Vec<ProcurementOrder>>> {
     let hq_id = claims.hq_id;
-
     let sql = r#"
-        SELECT 
-            o.*, 
-            b.name as base_name,
-            u.full_name as applicant_name
+        SELECT o.*, b.name as base_name, u.full_name as applicant_name
         FROM procurement_orders o
         LEFT JOIN bases b ON o.base_id = b.id
         LEFT JOIN users u ON o.applicant_id = u.id
@@ -116,38 +80,33 @@ pub async fn get_procurement_orders(
 
     let orders = if let Some(base_id) = claims.base_id {
         sqlx::query_as::<_, ProcurementOrder>(&format!(
-            "{} AND o.base_id = $2 ORDER BY o.created_at DESC",
-            sql
+            "{} AND o.base_id = $2 ORDER BY o.created_at DESC", sql
         ))
         .bind(hq_id)
         .bind(base_id)
         .fetch_all(&state.db_pool)
-        .await
+        .await?
     } else {
-        sqlx::query_as::<_, ProcurementOrder>(&format!("{} ORDER BY o.created_at DESC", sql))
-            .bind(hq_id)
-            .fetch_all(&state.db_pool)
-            .await
+        sqlx::query_as::<_, ProcurementOrder>(&format!(
+            "{} ORDER BY o.created_at DESC", sql
+        ))
+        .bind(hq_id)
+        .fetch_all(&state.db_pool)
+        .await?
     };
 
-    orders.map(Json).map_err(|e| {
-        tracing::error!("Fetch orders failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })
+    Ok(Json(orders))
 }
 
-// (GET) 获取单条订单详情
 pub async fn get_procurement_details(
     State(state): State<AppState>,
     _claims: Claims,
     Path(order_id): Path<Uuid>,
-) -> Result<Json<Vec<ProcurementItem>>, StatusCode> {
+) -> AppResult<Json<Vec<ProcurementItem>>> {
     let items = sqlx::query_as::<_, ProcurementItem>(
         r#"
-        SELECT 
-            pi.id, pi.material_id, pi.quantity,
-            m.name_key as material_name,
-            m.unit_of_measure as unit
+        SELECT pi.id, pi.material_id, pi.quantity,
+               m.name_key as material_name, m.unit_of_measure as unit
         FROM procurement_items pi
         JOIN materials m ON pi.material_id = m.id
         WHERE pi.order_id = $1
@@ -155,39 +114,26 @@ pub async fn get_procurement_details(
     )
     .bind(order_id)
     .fetch_all(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Fetch items failed: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     Ok(Json(items))
 }
 
-// (PUT) 更新状态 (含发货)
 pub async fn update_procurement_status(
     State(state): State<AppState>,
     claims: Claims,
     Path(order_id): Path<Uuid>,
     Json(payload): Json<UpdateProcurementStatusPayload>,
-) -> Result<StatusCode, StatusCode> {
-    let mut tx = state
-        .db_pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+) -> AppResult<StatusCode> {
+    let mut tx = state.db_pool.begin().await?;
 
-    let order =
-        sqlx::query("SELECT base_id, status FROM procurement_orders WHERE id = $1 FOR UPDATE")
-            .bind(order_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    let row = match order {
-        Some(r) => r,
-        None => return Err(StatusCode::NOT_FOUND),
-    };
+    let row = sqlx::query(
+        "SELECT base_id, status FROM procurement_orders WHERE id = $1 FOR UPDATE",
+    )
+    .bind(order_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound("采购单不存在".into()))?;
 
     let base_id: Uuid = row.get("base_id");
     let is_hq = claims.base_id.is_none();
@@ -195,25 +141,19 @@ pub async fn update_procurement_status(
     match payload.status {
         ProcurementStatus::Approved | ProcurementStatus::Rejected | ProcurementStatus::Shipped => {
             if !is_hq {
-                return Err(StatusCode::FORBIDDEN);
+                return Err(AppError::Forbidden("仅总部可执行此操作".into()));
             }
         }
         ProcurementStatus::Received => {
             if is_hq {
-                return Err(StatusCode::FORBIDDEN);
+                return Err(AppError::Forbidden("仅基地可确认收货".into()));
             }
         }
-        _ => return Err(StatusCode::BAD_REQUEST),
+        _ => return Err(AppError::BadRequest("不支持的状态".into())),
     }
 
     sqlx::query(
-        r#"
-        UPDATE procurement_orders 
-        SET status = $1, reject_reason = $2, 
-            logistics_company = $3, tracking_number = $4,
-            updated_at = NOW() 
-        WHERE id = $5
-        "#,
+        "UPDATE procurement_orders SET status = $1, reject_reason = $2, logistics_company = $3, tracking_number = $4, updated_at = NOW() WHERE id = $5",
     )
     .bind(payload.status)
     .bind(payload.reject_reason)
@@ -221,42 +161,36 @@ pub async fn update_procurement_status(
     .bind(payload.tracking_number)
     .bind(order_id)
     .execute(&mut *tx)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .await?;
 
     if payload.status == ProcurementStatus::Received {
         let items = sqlx::query_as::<_, ProcurementItem>(
-            r#"
-            SELECT pi.id, pi.material_id, pi.quantity, '' as material_name, '' as unit 
-            FROM procurement_items pi WHERE pi.order_id = $1
-            "#,
+            "SELECT pi.id, pi.material_id, pi.quantity, '' as material_name, '' as unit FROM procurement_items pi WHERE pi.order_id = $1",
         )
         .bind(order_id)
         .fetch_all(&mut *tx)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .await?;
 
         for item in items {
             sqlx::query(
-                r#"
-                INSERT INTO material_stock_changes (material_id, base_id, change_amount, reason_key)
-                VALUES ($1, $2, $3, 'stock.reason.procurement_in')
-                "#,
+                "INSERT INTO material_stock_changes (material_id, base_id, change_amount, reason_key) VALUES ($1, $2, $3, 'stock.reason.procurement_in')",
             )
             .bind(item.material_id)
             .bind(base_id)
             .bind(item.quantity)
             .execute(&mut *tx)
-            .await
-            .map_err(|e| {
-                tracing::error!("Stock update failed: {}", e);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
+            .await?;
         }
     }
 
-    tx.commit()
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tx.commit().await?;
     Ok(StatusCode::OK)
+}
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post, put};
+    axum::Router::new()
+        .route("/api/v1/procurements", post(create_procurement_order).get(get_procurement_orders))
+        .route("/api/v1/procurements/:id/items", get(get_procurement_details))
+        .route("/api/v1/procurements/:id/status", put(update_procurement_status))
 }

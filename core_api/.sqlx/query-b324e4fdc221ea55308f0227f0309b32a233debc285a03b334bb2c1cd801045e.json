@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT COUNT(*) FROM classes c\n            JOIN class_teachers ct ON c.id = ct.class_id\n            WHERE ct.teacher_id = $1 AND c.start_time >= date_trunc('month', CURRENT_DATE) \n            AND c.start_time < date_trunc('month', CURRENT_DATE) + INTERVAL '1 month'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b324e4fdc221ea55308f0227f0309b32a233debc285a03b334bb2c1cd801045e"
+}

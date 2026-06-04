@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            (SELECT COUNT(*) FROM trial_classes tc JOIN bases b ON tc.base_id = b.id WHERE b.hq_id = $1 AND tc.created_at >= date_trunc('week', CURRENT_DATE)) as trial_count,\n            (SELECT COUNT(*) FROM leads WHERE hq_id = $1 AND created_at >= date_trunc('week', CURRENT_DATE)) as leads_count,\n            (SELECT COUNT(*) FROM customer_memberships WHERE hq_id = $1 AND created_at >= date_trunc('week', CURRENT_DATE)) as members_count,\n            (SELECT COUNT(*) FROM users WHERE hq_id = $1 AND staff_status = 'pending') as pending_count,\n            (SELECT COUNT(*) FROM users WHERE hq_id = $1) as total_staff,\n            (SELECT COUNT(DISTINCT participant_id) FROM customer_memberships WHERE hq_id = $1 AND is_active = true AND participant_id IS NOT NULL) as active_members,\n            (SELECT COUNT(*) FROM participants WHERE hq_id = $1) as total_students\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "trial_count",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "leads_count",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "members_count",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "pending_count",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "total_staff",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "active_members",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 6,
+        "name": "total_students",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "bb115121ad885aaeda4176a12e7263d1622557effb281021910401facb3b5a1c"
+}

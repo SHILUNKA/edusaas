@@ -1,3 +1,6 @@
+/* Soft UI Evolution */
+@import '/styles/soft-theme.wxss';
+
 .container {
   min-height: 100vh;
   background: #f5f5f5;

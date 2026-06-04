@@ -1,0 +1,63 @@
+/* Soft Button Component Styles */
+@import '/styles/soft-theme.wxss';
+
+.soft-button-wrapper {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  border-radius: 24rpx;
+  font-weight: 700;
+  color: #FFFFFF;
+  text-align: center;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.soft-button-wrapper:active {
+  transform: scale(0.98);
+}
+
+.soft-button-blue {
+  background: linear-gradient(135deg, #87CEEB, #A78BFA);
+  box-shadow: 0 8rpx 30rpx rgba(135, 206, 235, 0.3);
+}
+
+.soft-button-pink {
+  background: linear-gradient(135deg, #FFB6C1, #FECACA);
+  box-shadow: 0 8rpx 30rpx rgba(255, 182, 193, 0.3);
+}
+
+.soft-button-green {
+  background: linear-gradient(135deg, #90EE90, #34D399);
+  box-shadow: 0 8rpx 30rpx rgba(144, 238, 144, 0.3);
+}
+
+.soft-button-sm {
+  padding: 16rpx 32rpx;
+  font-size: 28rpx;
+}
+
+.soft-button-md {
+  padding: 20rpx 48rpx;
+  font-size: 30rpx;
+}
+
+.soft-button-lg {
+  padding: 24rpx 64rpx;
+  font-size: 32rpx;
+}
+
+.soft-button-disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.soft-button-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.soft-button-text {
+  color: #FFFFFF;
+}

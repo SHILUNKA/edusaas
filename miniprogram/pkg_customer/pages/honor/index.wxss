@@ -1,3 +1,6 @@
+/* Soft UI Evolution */
+@import '/styles/soft-theme.wxss';
+
 /* pkg_customer/pages/honor/index.wxss */
 .honor-container {
   min-height: 100vh;

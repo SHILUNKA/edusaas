@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE orders\n        SET paid_amount_cents = paid_amount_cents + $1,\n            status = CASE\n                WHEN paid_amount_cents + $1 >= total_amount_cents THEN 'paid'::order_status\n                ELSE 'partial_paid'::order_status\n            END\n        WHERE order_no = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d7556e183de92f3a456efc568fc057aa64c636005be05a69b64abe84792b9c76"
+}

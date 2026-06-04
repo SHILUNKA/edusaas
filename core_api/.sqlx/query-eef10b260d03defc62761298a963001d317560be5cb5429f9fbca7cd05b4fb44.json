@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT \n            TO_CHAR(event_date, 'MM-DD') as \"date!\",\n            contact_name as \"customer_name!\",\n            type::TEXT as \"type_!\",\n            COALESCE(expected_attendees, 0) as \"headcount!\"\n        FROM orders\n        WHERE base_id = $1 AND event_date >= CURRENT_DATE AND type IN ('b2b', 'b2g')\n        ORDER BY event_date ASC\n        LIMIT 5\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "date!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_name!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "type_!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "headcount!",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "eef10b260d03defc62761298a963001d317560be5cb5429f9fbca7cd05b4fb44"
+}

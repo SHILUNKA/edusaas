@@ -1,3 +1,7 @@
 {
-  "navigationBarTitleText": "页面"
+  "navigationBarTitleText": "页面",
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

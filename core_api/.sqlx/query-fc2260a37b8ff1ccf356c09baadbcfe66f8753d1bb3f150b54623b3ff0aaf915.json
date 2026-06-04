@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT u.full_name as name, SUM(o.total_amount_cents) as total\n                FROM orders o\n                JOIN customers c ON o.customer_id = c.id\n                JOIN users u ON c.created_by = u.id\n                WHERE o.base_id = $1 AND o.status = 'paid'\n                GROUP BY u.full_name\n                ORDER BY total DESC\n                LIMIT 5\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "total",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "fc2260a37b8ff1ccf356c09baadbcfe66f8753d1bb3f150b54623b3ff0aaf915"
+}

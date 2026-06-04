@@ -1,5 +1,20 @@
 <view class="container">
-  <view style="padding: 100rpx; text-align: center;">
-    <text>页面开发中...</text>
+  <view class="info-card">
+    <view class="info-icon-block"></view>
+    <text class="info-title">发票说明</text>
+    <text class="info-desc">如需开具发票，请联系您所在基地的财务人员。我们支持增值税普通发票及电子发票，开票周期通常为3个工作日内。</text>
   </view>
+
+  <view class="contact-card">
+    <view class="card-title">联系方式</view>
+    <view class="contact-row">
+      <view class="contact-icon-block"></view>
+      <view class="contact-info">
+        <text class="contact-label">财务联系</text>
+        <text class="contact-value">请联系您所在基地的工作人员</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="service-btn" bindtap="onContact">联系客服</view>
 </view>

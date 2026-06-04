@@ -1,5 +1,26 @@
 <view class="container">
-  <view style="padding: 100rpx; text-align: center;">
-    <text>页面开发中...</text>
+  <view class="top-bar">
+    <view class="apply-btn" bindtap="goApply">申请请假</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="loading-state"><text>加载中...</text></view>
+
+  <view wx:elif="{{records.length === 0}}" class="empty-state">
+    <view class="empty-icon-block"></view>
+    <text class="empty-text">暂无请假记录</text>
+  </view>
+
+  <view wx:else>
+    <view class="record-card" wx:for="{{records}}" wx:key="id">
+      <view class="record-header">
+        <view class="type-tag">{{item.leave_type}}</view>
+        <view class="status-tag status-{{item.status}}">{{item.statusLabel}}</view>
+      </view>
+      <view class="date-row">
+        <text class="date-label">请假日期</text>
+        <text class="date-value">{{item.start_date}} 至 {{item.end_date}}</text>
+      </view>
+      <text class="reason-text">{{item.reason}}</text>
+    </view>
   </view>
 </view>

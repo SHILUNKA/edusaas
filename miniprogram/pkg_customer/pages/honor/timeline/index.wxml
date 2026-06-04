@@ -1,5 +1,30 @@
 <view class="container">
-  <view style="padding: 100rpx; text-align: center;">
-    <text>页面开发中...</text>
+  <view wx:if="{{loading}}" class="loading-state"><text>加载中...</text></view>
+
+  <view wx:elif="{{groups.length === 0}}" class="empty-state">
+    <view class="empty-icon-block"></view>
+    <text class="empty-text">暂无积分记录</text>
   </view>
+
+  <scroll-view wx:else scroll-y style="height: 100vh;">
+    <view class="group" wx:for="{{groups}}" wx:key="date">
+      <view class="group-date">{{item.date}}</view>
+      <view class="timeline-item" wx:for="{{item.items}}" wx:key="id" wx:for-item="record">
+        <view class="timeline-line">
+          <view class="timeline-dot {{record.points > 0 ? 'dot-positive' : 'dot-negative'}}"></view>
+          <view class="timeline-tail" wx:if="{{index < item.items.length - 1}}"></view>
+        </view>
+        <view class="timeline-content">
+          <view class="record-row">
+            <text class="record-reason">{{record.reason}}</text>
+            <text class="record-points {{record.points > 0 ? 'positive' : 'negative'}}">
+              {{record.points > 0 ? '+' : ''}}{{record.points}}
+            </text>
+          </view>
+          <text class="record-time">{{record.time}}</text>
+        </view>
+      </view>
+    </view>
+    <view style="height: 60rpx;"></view>
+  </scroll-view>
 </view>

@@ -1,5 +1,96 @@
 <view class="container">
-  <view style="padding: 100rpx; text-align: center;">
-    <text>页面开发中...</text>
+  <!-- 顶部状态区 -->
+  <view class="status-header status-{{order.status}}">
+    <view class="status-icon">{{statusIcon}}</view>
+    <view class="status-text">{{statusLabel}}</view>
+    <view class="order-no">订单号：{{order.order_no}}</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="loading-state">
+    <text>加载中...</text>
+  </view>
+
+  <block wx:elif="{{order.id}}">
+    <!-- 订单商品明细 -->
+    <view class="card">
+      <view class="card-title">订单内容</view>
+      <view wx:for="{{items}}" wx:key="id" class="item-row">
+        <view class="item-info">
+          <text class="item-name">{{item.name}}</text>
+          <text class="item-qty">x{{item.quantity}}</text>
+        </view>
+        <text class="item-price">¥{{item.unit_price}}</text>
+      </view>
+      <view wx:if="{{!items.length}}" class="item-row">
+        <text class="item-name">{{order.description || '课程服务'}}</text>
+      </view>
+    </view>
+
+    <!-- 金额信息 -->
+    <view class="card">
+      <view class="card-title">金额详情</view>
+      <view class="amount-row">
+        <text class="label">订单金额</text>
+        <text class="value">¥{{order.total_amount}}</text>
+      </view>
+      <view class="amount-row" wx:if="{{order.discount_amount > 0}}">
+        <text class="label">优惠减免</text>
+        <text class="value discount">-¥{{order.discount_amount}}</text>
+      </view>
+      <view class="amount-row total-row">
+        <text class="label bold">实付金额</text>
+        <text class="value bold red">¥{{order.final_amount}}</text>
+      </view>
+      <view class="amount-row" wx:if="{{order.paid_amount > 0}}">
+        <text class="label">已支付</text>
+        <text class="value green">¥{{order.paid_amount}}</text>
+      </view>
+      <view class="amount-row" wx:if="{{order.remaining_amount > 0}}">
+        <text class="label">待支付</text>
+        <text class="value orange">¥{{order.remaining_amount}}</text>
+      </view>
+    </view>
+
+    <!-- 联系方式 -->
+    <view class="card">
+      <view class="card-title">订单信息</view>
+      <view class="info-row">
+        <text class="label">销售顾问</text>
+        <text class="value">{{order.sales_name || '—'}}</text>
+      </view>
+      <view class="info-row">
+        <text class="label">下单时间</text>
+        <text class="value">{{order.created_at_fmt}}</text>
+      </view>
+      <view class="info-row" wx:if="{{order.notes}}">
+        <text class="label">备注</text>
+        <text class="value">{{order.notes}}</text>
+      </view>
+    </view>
+
+    <!-- 支付记录 -->
+    <view class="card" wx:if="{{payments.length}}">
+      <view class="card-title">支付记录</view>
+      <view wx:for="{{payments}}" wx:key="id" class="payment-row">
+        <view>
+          <text class="payment-channel">{{item.channel_label}}</text>
+          <text class="payment-time">{{item.created_at_fmt}}</text>
+        </view>
+        <view class="payment-right">
+          <text class="payment-amount">¥{{item.amount}}</text>
+          <view class="payment-status status-{{item.status}}">{{item.status_label}}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 底部操作区 -->
+    <view class="action-area" wx:if="{{showPayButton}}">
+      <view class="remaining-hint">还需支付 <text class="red bold">¥{{order.remaining_amount}}</text></view>
+      <button class="pay-btn" bindtap="onPay" loading="{{paying}}">立即支付</button>
+    </view>
+  </block>
+
+  <view wx:elif="{{!loading}}" class="empty-state">
+    <text>订单不存在</text>
   </view>
 </view>

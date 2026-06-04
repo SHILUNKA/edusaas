@@ -1,5 +1,9 @@
 {
   "navigationBarTitleText": "成长报告",
   "enablePullDownRefresh": true,
-  "backgroundColor": "#f7f8fa"
+  "backgroundColor": "#f7f8fa",
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

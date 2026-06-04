@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE finance_payment_records\n        SET status = 'VERIFIED', transaction_id = $1, notify_status = 'received'\n        WHERE prepay_id IN (\n            SELECT pr.prepay_id FROM finance_payment_records pr\n            JOIN orders o ON pr.order_id = o.id\n            WHERE o.order_no = $2\n            LIMIT 1\n        )\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0b4f4fc24f8b5e4b5c7b83ac1bd2d6818b0661dd835af45d02ee8a4a67643713"
+}

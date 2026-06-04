@@ -1,3 +1,7 @@
 {
-    "navigationBarTitleText": "任命校长"
+  "navigationBarTitleText": "任命校长",
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

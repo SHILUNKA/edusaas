@@ -1,0 +1,92 @@
+<view class="page-container">
+
+  <!-- Tab Bar -->
+  <view class="tab-bar">
+    <view class="tab-item {{activeTab === 0 ? 'active' : ''}}" bindtap="switchTab" data-index="0">全部设备</view>
+    <view class="tab-item {{activeTab === 1 ? 'active' : ''}}" bindtap="switchTab" data-index="1">故障报告</view>
+  </view>
+
+  <!-- 设备列表 -->
+  <view wx:if="{{activeTab === 0}}">
+    <view wx:if="{{loading}}" class="loading-tip">加载中...</view>
+
+    <view wx:elif="{{equipmentList.length === 0}}" class="empty-state">
+      <view class="empty-icon-block"></view>
+      <text class="empty-text">暂无设备记录</text>
+    </view>
+
+    <view wx:else>
+      <view class="equip-card" wx:for="{{equipmentList}}" wx:key="id">
+        <view class="equip-header">
+          <view class="equip-info">
+            <text class="equip-name">{{item.name}}</text>
+            <text class="equip-model" wx:if="{{item.serial_number}}">SN: {{item.serial_number}}</text>
+          </view>
+          <view class="status-row">
+            <view class="status-badge status-{{item.status}}">
+              {{item.status === 'idle' ? '空闲' : item.status === 'in_use' ? '使用中' : item.status === 'fault' ? '故障' : item.status === 'maintenance' ? '维护中' : '已退役'}}
+            </view>
+            <view wx:if="{{item.fault_count > 0}}" class="fault-badge">{{item.fault_count}}个故障</view>
+          </view>
+        </view>
+        <view class="equip-footer">
+          <text class="equip-type">{{item.equipment_type === 'vr_headset' ? 'VR头显' : item.equipment_type === 'projector' ? '投影仪' : item.equipment_type === 'tablet' ? '平板' : item.equipment_type === 'speaker' ? '音响' : '其他'}}</text>
+          <view class="report-btn" bindtap="onReportFault" data-equipment="{{item}}">上报故障</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 故障报告列表 -->
+  <view wx:if="{{activeTab === 1}}">
+    <view wx:if="{{loading}}" class="loading-tip">加载中...</view>
+
+    <view wx:elif="{{faultReports.length === 0}}" class="empty-state">
+      <view class="empty-icon-block"></view>
+      <text class="empty-text">暂无故障记录</text>
+    </view>
+
+    <view wx:else>
+      <view class="fault-card" wx:for="{{faultReports}}" wx:key="id">
+        <view class="fault-header">
+          <text class="fault-equip-name">{{item.equipment_name || '未知设备'}}</text>
+          <view class="{{item.resolved_at ? 'resolved-tag' : 'pending-tag'}}">
+            {{item.resolved_at ? '已解决' : '待处理'}}
+          </view>
+        </view>
+        <text class="fault-desc">{{item.description}}</text>
+        <view class="fault-footer">
+          <view class="sev-badge sev-{{item.severity}}">
+            {{item.severity === 'low' ? '低' : item.severity === 'medium' ? '中' : item.severity === 'high' ? '高' : '紧急'}}
+          </view>
+          <text class="fault-time">上报：{{item.created_at}}</text>
+        </view>
+        <text wx:if="{{item.resolved_at}}" class="resolved-time">解决：{{item.resolved_at}}</text>
+      </view>
+    </view>
+  </view>
+
+</view>
+
+<!-- 故障上报弹层 -->
+<view wx:if="{{showFaultModal}}" class="modal-mask" bindtap="cancelModal">
+  <view class="modal-sheet" catchtap="noop">
+    <view class="modal-title">上报故障</view>
+    <text class="modal-equip-name">{{selectedEquipment.name}}</text>
+
+    <textarea class="fault-textarea" placeholder="请描述故障情况..." bindinput="onDescInput" value="{{faultDesc}}" maxlength="500" />
+
+    <view class="sev-label">严重程度</view>
+    <view class="sev-options">
+      <view class="sev-opt {{faultSeverity === 'low' ? 'selected-low' : ''}}" bindtap="onSeverityTap" data-severity="low">低</view>
+      <view class="sev-opt {{faultSeverity === 'medium' ? 'selected-medium' : ''}}" bindtap="onSeverityTap" data-severity="medium">中</view>
+      <view class="sev-opt {{faultSeverity === 'high' ? 'selected-high' : ''}}" bindtap="onSeverityTap" data-severity="high">高</view>
+      <view class="sev-opt {{faultSeverity === 'critical' ? 'selected-critical' : ''}}" bindtap="onSeverityTap" data-severity="critical">紧急</view>
+    </view>
+
+    <view class="modal-actions">
+      <view class="btn-cancel" bindtap="cancelModal">取消</view>
+      <view class="btn-submit {{submitting ? 'disabled' : ''}}" bindtap="submitFault">{{submitting ? '提交中...' : '确认上报'}}</view>
+    </view>
+  </view>
+</view>

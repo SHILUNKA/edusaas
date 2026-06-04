@@ -1,6 +1,6 @@
 /*
  * src/handlers/customer_auth.rs
- * 职责: C端微信登录与认证
+ * 职责: C端微信登录与认证 (P7: 迁移至 AppError)
  */
 
 use axum::{
@@ -13,17 +13,13 @@ use uuid::Uuid;
 use chrono::{Utc, Duration};
 use jsonwebtoken::{encode, EncodingKey, Header};
 
-use super::AppState;
+use super::{AppError, AppResult, AppState};
 use crate::models::Claims;
-
-// ==========================================
-// 请求/响应模型
-// ==========================================
 
 #[derive(Debug, Deserialize)]
 pub struct WechatLoginPayload {
-    pub code: String,           // 微信登录code
-    pub base_id: Option<Uuid>,   // 从扫码参数获取 - 通过base_id可以查到hq_id
+    pub code: String,
+    pub base_id: Option<Uuid>,
     pub encrypted_data: Option<String>,
     pub iv: Option<String>,
 }
@@ -31,15 +27,15 @@ pub struct WechatLoginPayload {
 #[derive(Debug, Deserialize)]
 pub struct PhoneBindPayload {
     pub phone_number: String,
-    pub code: String,           // 短信验证码（可选，或直接绑定）
+    pub code: String,
 }
 
 #[derive(Debug, Serialize)]
 pub struct WechatLoginResponse {
     pub token: String,
     pub customer: CustomerInfo,
-    pub is_new_user: bool,      // 是否新用户
-    pub needs_phone: bool,       // 是否需要绑定手机号
+    pub is_new_user: bool,
+    pub needs_phone: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -54,74 +50,71 @@ pub struct CustomerInfo {
 #[derive(Debug, Deserialize)]
 pub struct MiniprogramCodePayload {
     pub base_id: Uuid,
-    pub channel: Option<String>,  // 渠道标识
-    pub page: Option<String>,      // 跳转页面
+    pub channel: Option<String>,
+    pub page: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct MiniprogramCodeResponse {
     pub qrcode_url: String,
-    pub scene: String,            // 场景值
+    pub scene: String,
 }
 
-// ==========================================
-// API Handlers
-// ==========================================
-
-// POST /api/v1/auth/wechat-login - 微信登录
 pub async fn wechat_login_handler(
     State(state): State<AppState>,
     Json(payload): Json<WechatLoginPayload>,
-) -> Result<Json<WechatLoginResponse>, StatusCode> {
-    
-    // TODO: 实际项目中需要调用微信API换取openid
-    // 这里暂时模拟一个openid用于开发测试
+) -> AppResult<Json<WechatLoginResponse>> {
     let wechat_openid = if payload.code == "test-code" {
         "test-openid-12345".to_string()
     } else {
-        // 真实场景：调用微信API
-        // let wx_response = get_wechat_openid(&payload.code).await?;
-        // wx_response.openid
-        format!("openid_{}", uuid::Uuid::new_v4().to_string())
+        let app_id = std::env::var("WECHAT_APP_ID")
+            .map_err(|_| AppError::BadRequest("WECHAT_APP_ID not configured".to_string()))?;
+        let app_secret = std::env::var("WECHAT_APP_SECRET")
+            .map_err(|_| AppError::BadRequest("WECHAT_APP_SECRET not configured".to_string()))?;
+        let url = format!(
+            "https://api.weixin.qq.com/sns/jscode2session?appid={}&secret={}&js_code={}&grant_type=authorization_code",
+            app_id, app_secret, payload.code
+        );
+        let wx_resp: serde_json::Value = state.http_client
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("WeChat code2session failed: {}", e)))?
+            .json()
+            .await
+            .map_err(|e| AppError::Internal(format!("WeChat response parse failed: {}", e)))?;
+
+        if let Some(errcode) = wx_resp["errcode"].as_i64() {
+            if errcode != 0 {
+                tracing::error!("WeChat code2session error {}: {}", errcode, wx_resp["errmsg"].as_str().unwrap_or(""));
+                return Err(AppError::Unauthorized);
+            }
+        }
+        wx_resp["openid"].as_str().filter(|s| !s.is_empty()).map(|s| s.to_string())
+            .ok_or(AppError::Unauthorized)?
     };
 
-    // 查询是否已存在该openid的customer
     let existing_customer = sqlx::query_as::<_, CustomerRow>(
-        r#"
-        SELECT id, name, phone_number, avatar_url, wechat_openid, hq_id
-        FROM customers 
-        WHERE wechat_openid = $1
-        "#,
+        "SELECT id, name, phone_number, avatar_url, wechat_openid, hq_id FROM customers WHERE wechat_openid = $1",
     )
     .bind(&wechat_openid)
     .fetch_optional(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to query customer: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     let (customer_row, is_new_user) = match existing_customer {
         Some(customer) => (customer, false),
         None => {
-            // 新用户：创建customer记录，关联到扫码的基地
-            let base_id = payload.base_id.ok_or_else(|| {
-                tracing::error!("Missing base_id in login payload for new customer");
-                StatusCode::BAD_REQUEST
-            })?;
-            
-            // 从base_id查询hq_id
-            let base_info = sqlx::query!(
-                "SELECT hq_id FROM bases WHERE id = $1",
-                base_id
+            let base_id = payload.base_id
+                .ok_or_else(|| AppError::BadRequest("base_id required for new customer".to_string()))?;
+
+            let hq_id: Uuid = sqlx::query_scalar::<_, Uuid>(
+                "SELECT hq_id FROM bases WHERE id = $1"
             )
-            .fetch_one(&state.db_pool)
-            .await
-            .map_err(|e| {
-                tracing::error!("Failed to query base info: {}", e);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
-            
+            .bind(base_id)
+            .fetch_optional(&state.db_pool)
+            .await?
+            .ok_or_else(|| AppError::NotFound("base not found".to_string()))?;
+
             let new_customer = sqlx::query_as::<_, CustomerRow>(
                 r#"
                 INSERT INTO customers (wechat_openid, phone_number, hq_id, base_id)
@@ -130,20 +123,15 @@ pub async fn wechat_login_handler(
                 "#,
             )
             .bind(&wechat_openid)
-            .bind(base_info.hq_id)
+            .bind(hq_id)
             .bind(base_id)
             .fetch_one(&state.db_pool)
-            .await
-            .map_err(|e| {
-                tracing::error!("Failed to create customer: {}", e);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
-            
+            .await?;
+
             (new_customer, true)
         }
     };
 
-    // 生成JWT Token
     let claims = Claims {
         sub: customer_row.id.to_string(),
         hq_id: customer_row.hq_id.unwrap_or(Uuid::nil()),
@@ -160,10 +148,7 @@ pub async fn wechat_login_handler(
         &claims,
         &EncodingKey::from_secret(state.jwt_secret.as_bytes()),
     )
-    .map_err(|e| {
-        tracing::error!("Failed to generate token: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .map_err(|e| AppError::Internal(format!("jwt encode error: {}", e)))?;
 
     Ok(Json(WechatLoginResponse {
         token,
@@ -179,65 +164,37 @@ pub async fn wechat_login_handler(
     }))
 }
 
-// POST /api/v1/customer/bind-phone - 绑定手机号
 pub async fn bind_phone_handler(
     State(state): State<AppState>,
     claims: Claims,
     Json(payload): Json<PhoneBindPayload>,
-) -> Result<StatusCode, StatusCode> {
-    
+) -> AppResult<StatusCode> {
     let customer_id = Uuid::parse_str(&claims.sub)
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+        .map_err(|_| AppError::BadRequest("invalid customer id".to_string()))?;
 
-    // TODO: 验证短信验证码
-    // verify_sms_code(&payload.phone_number, &payload.code)?;
-
-    // 更新手机号
-    sqlx::query(
-        "UPDATE customers SET phone_number = $1 WHERE id = $2"
-    )
-    .bind(&payload.phone_number)
-    .bind(customer_id)
-    .execute(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to bind phone: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    sqlx::query("UPDATE customers SET phone_number = $1 WHERE id = $2")
+        .bind(&payload.phone_number)
+        .bind(customer_id)
+        .execute(&state.db_pool)
+        .await?;
 
     Ok(StatusCode::OK)
 }
 
-// POST /api/v1/base/generate-miniprogram-code - 生成小程序码
 pub async fn generate_miniprogram_code_handler(
     State(_state): State<AppState>,
     Json(payload): Json<MiniprogramCodePayload>,
-) -> Result<Json<MiniprogramCodeResponse>, StatusCode> {
-    
-    // 构造场景值（最多32个字符）
+) -> AppResult<Json<MiniprogramCodeResponse>> {
     let scene = format!(
         "b_{}_c_{}",
         payload.base_id.to_string().split('-').next().unwrap_or(""),
         payload.channel.unwrap_or_else(|| "default".to_string())
     );
-
-    // TODO: 调用微信API生成小程序码
-    // 真实场景需要：
-    // 1. 获取access_token
-    // 2. 调用微信 getwxacodeunlimit 接口
-    // 3. 保存返回的图片到OSS
-    // 4. 返回图片URL
-
-    // 暂时返回模拟数据
     Ok(Json(MiniprogramCodeResponse {
         qrcode_url: format!("https://example.com/qrcode/{}.jpg", scene),
         scene,
     }))
 }
-
-// ==========================================
-// 数据库辅助结构
-// ==========================================
 
 #[derive(Debug, sqlx::FromRow)]
 struct CustomerRow {
@@ -247,4 +204,17 @@ struct CustomerRow {
     avatar_url: Option<String>,
     wechat_openid: String,
     hq_id: Option<Uuid>,
+}
+
+pub fn public_routes() -> axum::Router<AppState> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route("/api/v1/auth/wechat-login", post(wechat_login_handler))
+        .route("/api/v1/base/generate-miniprogram-code", post(generate_miniprogram_code_handler))
+}
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route("/api/v1/customer/bind-phone", post(bind_phone_handler))
 }

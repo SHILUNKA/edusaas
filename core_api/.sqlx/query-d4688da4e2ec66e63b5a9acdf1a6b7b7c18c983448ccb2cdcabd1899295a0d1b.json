@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) FROM orders WHERE base_id = $1 AND approval_status = 'pending' AND discount_amount_cents > 0",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d4688da4e2ec66e63b5a9acdf1a6b7b7c18c983448ccb2cdcabd1899295a0d1b"
+}

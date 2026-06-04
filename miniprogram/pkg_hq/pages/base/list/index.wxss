@@ -41,6 +41,9 @@
   color: #333;
 }
 
+/* Soft UI Evolution */
+@import '/styles/soft-theme.wxss';
+
 /* Card Design Refine */
 .base-card {
   background: #ffffff;

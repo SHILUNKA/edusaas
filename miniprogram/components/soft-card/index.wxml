@@ -1,0 +1,6 @@
+<!-- Soft Card Component -->
+<view class="soft-card-wrapper soft-card-{{variant}} {{hover ? 'soft-scale-hover' : ''}} {{customClass}}" 
+      style="padding: {{paddingMap[padding]}};" 
+      bindtap="onCardClick">
+  <slot></slot>
+</view>

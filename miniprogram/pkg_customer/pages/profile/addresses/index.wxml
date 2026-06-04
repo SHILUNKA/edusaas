@@ -1,5 +1,23 @@
 <view class="container">
-  <view style="padding: 100rpx; text-align: center;">
-    <text>页面开发中...</text>
+  <view class="top-bar">
+    <view class="add-btn" bindtap="onAdd">新增地址</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="loading-state"><text>加载中...</text></view>
+
+  <view wx:elif="{{addresses.length === 0}}" class="empty-state">
+    <view class="empty-icon-block"></view>
+    <text class="empty-text">暂无收货地址</text>
+    <text class="empty-sub">地址管理功能即将上线</text>
+  </view>
+
+  <view wx:else>
+    <view class="address-card" wx:for="{{addresses}}" wx:key="id">
+      <view class="address-header">
+        <text class="addr-name">{{item.name}}</text>
+        <text class="addr-phone">{{item.phone}}</text>
+      </view>
+      <text class="addr-detail">{{item.address}}</text>
+    </view>
   </view>
 </view>

@@ -211,7 +211,8 @@ Page({
 
   onNavigate(e) {
     console.log('Navigate tap:', e);
-    const url = e.currentTarget.dataset.url;
+    // Handle both traditional tap and component events
+    const url = e.currentTarget?.dataset?.url || e.detail?.currentTarget?.dataset?.url;
     console.log('Target URL:', url);
 
     if (url) {

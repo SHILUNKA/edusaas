@@ -1,125 +1,70 @@
 /*
- * src/handlers/hq.rs
- * 职责: 租户级总览 (V16.2 - 增加基地信息查询)
+ * src/handlers/hq/dashboard.rs
+ * 职责: 总部仪表盘 — 整体统计、分析指标、待审批员工
  */
-use axum::{extract::State, http::StatusCode, Json};
-use super::AppState;
-use crate::models::{Claims, ParticipantDetail, DashboardStats, AdvancedDashboardStats, PendingStaff, BaseRankingItem};
+use axum::{extract::State, Json};
+use crate::handlers::{AppError, AppResult, AppState};
+use crate::models::{
+    Claims, DashboardStats, AdvancedDashboardStats, PendingStaff, BaseRankingItem,
+};
 
-// (GET /api/v1/hq/participants)
-// (★ V16.3 - 增加 last_class_time)
-pub async fn get_all_hq_participants(
-    State(state): State<AppState>,
-    claims: Claims, 
-) -> Result<Json<Vec<ParticipantDetail>>, StatusCode> {
-    
-    if !claims.roles.iter().any(|r| r == "role.hq.admin") {
-        return Err(StatusCode::FORBIDDEN);
-    }
+// ── 本地查询辅助结构 ─────────────────────────────────────────────────────────
 
-    let hq_id = claims.hq_id;
-
-    let participants = match sqlx::query_as::<_, ParticipantDetail>(
-        r#"
-        SELECT 
-            p.id, p.name, p.date_of_birth, p.gender,
-            c.name AS customer_name,
-            c.phone_number AS customer_phone,
-            pp.current_total_points,
-            hr.name_key AS rank_name_key,
-            b.id as base_id,
-            b.name as base_name,
-            
-            -- (★ V16.3 新增: 最近一次实到上课时间)
-            (
-                SELECT MAX(cl.start_time)
-                FROM class_enrollments ce
-                JOIN classes cl ON ce.class_id = cl.id
-                WHERE ce.participant_id = p.id 
-                  AND ce.status = 'completed'
-            ) as last_class_time
-
-        FROM participants p
-        JOIN customers c ON p.customer_id = c.id
-        LEFT JOIN bases b ON c.base_id = b.id 
-        LEFT JOIN participant_profiles pp ON p.id = pp.participant_id
-        LEFT JOIN honor_ranks hr ON pp.current_honor_rank_id = hr.id
-        WHERE p.hq_id = $1
-        ORDER BY p.created_at DESC
-        "#,
-    )
-    .bind(hq_id) 
-    .fetch_all(&state.db_pool)
-    .await
-    {
-        Ok(list) => list,
-        Err(e) => {
-            tracing::error!("Failed to fetch participants: {}", e);
-            return Err(StatusCode::INTERNAL_SERVER_ERROR);
-        }
-    };
-
-    Ok(Json(participants))
+#[derive(sqlx::FromRow)]
+struct HqDashboardStatsRow {
+    total_bases: Option<i64>,
+    active_bases: Option<i64>,
+    total_students: Option<i64>,
+    today_revenue: Option<i64>,
+    month_revenue: Option<i64>,
+    yesterday_revenue: Option<i64>,
+    today_new_students: Option<i64>,
+    yesterday_new_students: Option<i64>,
+    pending_audit_count: Option<i64>,
 }
 
-// (★ V16.2 Step 2: 新增统计接口)
-// GET /api/v1/hq/participants/stats
-pub async fn get_hq_participant_stats(
-    State(state): State<AppState>,
-    claims: Claims,
-) -> Result<Json<crate::models::TenantParticipantStats>, StatusCode> {
-    
-    if !claims.roles.iter().any(|r| r == "role.hq.admin") {
-        return Err(StatusCode::FORBIDDEN);
-    }
-
-    let hq_id = claims.hq_id;
-
-    let stats = match sqlx::query_as::<_, crate::models::TenantParticipantStats>(
-        r#"
-        SELECT
-            -- 1. 总学员数
-            (SELECT COUNT(*) FROM participants WHERE hq_id = $1) AS total_count,
-            
-            -- 2. 本月新增 (使用 date_trunc 截取当月第一天)
-            (SELECT COUNT(*) FROM participants 
-             WHERE hq_id = $1 
-             AND created_at >= date_trunc('month', CURRENT_DATE)) AS new_this_month,
-             
-            -- 3. 付费会员 (持有有效会员卡的去重学员数)
-            (SELECT COUNT(DISTINCT participant_id) 
-             FROM customer_memberships 
-             WHERE hq_id = $1 AND is_active = true AND participant_id IS NOT NULL) AS active_members
-        "#,
-    )
-    .bind(hq_id)
-    .fetch_one(&state.db_pool)
-    .await
-    {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::error!("Failed to fetch participant stats: {}", e);
-            return Err(StatusCode::INTERNAL_SERVER_ERROR);
-        }
-    };
-
-    Ok(Json(stats))
+#[derive(sqlx::FromRow)]
+struct TrendRevenueRow {
+    date: chrono::NaiveDate,
+    revenue: i64,
 }
 
-// GET /api/v1/hq/dashboard/stats - 总部看板核心指标
+#[derive(sqlx::FromRow)]
+struct TrendStudentRow {
+    date: chrono::NaiveDate,
+    count: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct ExpenseRow {
+    category: String,
+    total_amount: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct HqAnalyticsRow {
+    trial_count: Option<i64>,
+    leads_count: Option<i64>,
+    members_count: Option<i64>,
+    pending_count: Option<i64>,
+    total_staff: Option<i64>,
+    active_members: Option<i64>,
+    total_students: Option<i64>,
+}
+
+// ── Handlers ─────────────────────────────────────────────────────────────────
+
 pub async fn get_hq_dashboard_stats_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<DashboardStats>, StatusCode> {
-    // ✅ Allow both HQ admin and finance roles
+) -> AppResult<Json<DashboardStats>> {
     if !claims.roles.iter().any(|r| r == "role.hq.admin" || r == "role.hq.finance") {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("hq.admin or hq.finance required".to_string()));
     }
 
     let hq_id = claims.hq_id;
 
-    // 获取核心统计
-    let stats_row = sqlx::query!(
+    let stats_row = sqlx::query_as::<_, HqDashboardStatsRow>(
         r#"
         SELECT
             (SELECT COUNT(*) FROM bases WHERE hq_id = $1) as total_bases,
@@ -132,34 +77,30 @@ pub async fn get_hq_dashboard_stats_handler(
             (SELECT COUNT(*) FROM participants WHERE hq_id = $1 AND created_at >= CURRENT_DATE - INTERVAL '1 day' AND created_at < CURRENT_DATE) as yesterday_new_students,
             (SELECT COUNT(*) FROM finance_payment_records WHERE hq_id = $1 AND status = 'PENDING') as pending_audit_count
         "#,
-        hq_id
     )
+    .bind(hq_id)
     .fetch_one(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to fetch HQ dashboard stats: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
-    // 计算增长率
     let revenue_growth = if stats_row.yesterday_revenue.unwrap_or(0) > 0 {
-        ((stats_row.today_revenue.unwrap_or(0) - stats_row.yesterday_revenue.unwrap_or(0)) as f64 / stats_row.yesterday_revenue.unwrap_or(0) as f64) * 100.0
+        ((stats_row.today_revenue.unwrap_or(0) - stats_row.yesterday_revenue.unwrap_or(0)) as f64
+            / stats_row.yesterday_revenue.unwrap_or(0) as f64) * 100.0
     } else {
         0.0
     };
 
     let student_growth = if stats_row.yesterday_new_students.unwrap_or(0) > 0 {
-        ((stats_row.today_new_students.unwrap_or(0) - stats_row.yesterday_new_students.unwrap_or(0)) as f64 / stats_row.yesterday_new_students.unwrap_or(0) as f64) * 100.0
+        ((stats_row.today_new_students.unwrap_or(0) - stats_row.yesterday_new_students.unwrap_or(0)) as f64
+            / stats_row.yesterday_new_students.unwrap_or(0) as f64) * 100.0
     } else {
         0.0
     };
 
-    // 获取最近 7 天趋势
-    let revenue_trend_rows = sqlx::query!(
+    let revenue_trend_rows = sqlx::query_as::<_, TrendRevenueRow>(
         r#"
-        SELECT 
-            d.day::date as "date!",
-            COALESCE(SUM(o.total_amount_cents), 0) as "revenue!"
+        SELECT
+            d.day::date as date,
+            COALESCE(SUM(o.total_amount_cents), 0) as revenue
         FROM (
             SELECT generate_series(CURRENT_DATE - INTERVAL '6 days', CURRENT_DATE, '1 day')::date as day
         ) d
@@ -167,17 +108,17 @@ pub async fn get_hq_dashboard_stats_handler(
         GROUP BY d.day
         ORDER BY d.day ASC
         "#,
-        hq_id
     )
+    .bind(hq_id)
     .fetch_all(&state.db_pool)
     .await
     .unwrap_or_default();
 
-    let student_trend_rows = sqlx::query!(
+    let student_trend_rows = sqlx::query_as::<_, TrendStudentRow>(
         r#"
-        SELECT 
-            d.day::date as "date!",
-            COUNT(p.id) as "count!"
+        SELECT
+            d.day::date as date,
+            COUNT(p.id) as count
         FROM (
             SELECT generate_series(CURRENT_DATE - INTERVAL '6 days', CURRENT_DATE, '1 day')::date as day
         ) d
@@ -185,16 +126,15 @@ pub async fn get_hq_dashboard_stats_handler(
         GROUP BY d.day
         ORDER BY d.day ASC
         "#,
-        hq_id
     )
+    .bind(hq_id)
     .fetch_all(&state.db_pool)
     .await
     .unwrap_or_default();
 
-    // 获取基地排行
     let rankings = sqlx::query_as::<_, BaseRankingItem>(
         r#"
-        SELECT 
+        SELECT
             b.id as base_id,
             b.name as base_name,
             SUM(o.total_amount_cents) as total_income
@@ -211,29 +151,26 @@ pub async fn get_hq_dashboard_stats_handler(
     .await
     .unwrap_or_default();
 
-    // ✅ 获取支出构成 (按类别统计本月支出)
-    let expense_rows = sqlx::query!(
+    let expense_rows = sqlx::query_as::<_, ExpenseRow>(
         r#"
-        SELECT 
+        SELECT
             category,
-            SUM(amount_cents) as "total_amount!"
+            SUM(amount_cents) as total_amount
         FROM expenses
-        WHERE hq_id = $1 
+        WHERE hq_id = $1
             AND status = 'approved'
             AND created_at >= date_trunc('month', CURRENT_DATE)
         GROUP BY category
         ORDER BY 2 DESC
         "#,
-        hq_id
     )
+    .bind(hq_id)
     .fetch_all(&state.db_pool)
     .await
     .unwrap_or_default();
 
-    // 计算总支出
     let total_expenses: i64 = expense_rows.iter().map(|r| r.total_amount).sum();
 
-    // 构造支出构成数据
     let expense_composition: Vec<crate::models::ExpenseComposition> = if total_expenses > 0 {
         expense_rows.iter().map(|row| {
             let percentage = (row.total_amount as f64 / total_expenses as f64) * 100.0;
@@ -246,12 +183,11 @@ pub async fn get_hq_dashboard_stats_handler(
                 "other" => ("其他支出", "bg-gray-500"),
                 _ => ("未分类", "bg-gray-400"),
             };
-            
             crate::models::ExpenseComposition {
                 category: row.category.clone(),
                 category_name: category_name.to_string(),
                 total_amount: row.total_amount,
-                percentage: (percentage * 10.0).round() / 10.0, // 保留1位小数
+                percentage: (percentage * 10.0).round() / 10.0,
                 color: color.to_string(),
             }
         }).collect()
@@ -272,23 +208,21 @@ pub async fn get_hq_dashboard_stats_handler(
         trend_dates: revenue_trend_rows.iter().map(|r| r.date.format("%m-%d").to_string()).collect(),
         student_trend: student_trend_rows.iter().map(|r| r.count).collect(),
         base_rankings: rankings,
-        expense_composition, // ✅ 返回真实数据
+        expense_composition,
     }))
 }
 
-// GET /api/v1/hq/dashboard/analytics - 总部看板深度分析
 pub async fn get_hq_dashboard_analytics_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<AdvancedDashboardStats>, StatusCode> {
-    // ✅ Allow admin, finance, and operation roles for analytics
+) -> AppResult<Json<AdvancedDashboardStats>> {
     if !claims.roles.iter().any(|r| r == "role.hq.admin" || r == "role.hq.finance" || r == "role.hq.operation") {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("hq.admin, hq.finance or hq.operation required".to_string()));
     }
 
     let hq_id = claims.hq_id;
 
-    let stats = sqlx::query!(
+    let stats = sqlx::query_as::<_, HqAnalyticsRow>(
         r#"
         SELECT
             (SELECT COUNT(*) FROM trial_classes tc JOIN bases b ON tc.base_id = b.id WHERE b.hq_id = $1 AND tc.created_at >= date_trunc('week', CURRENT_DATE)) as trial_count,
@@ -299,14 +233,10 @@ pub async fn get_hq_dashboard_analytics_handler(
             (SELECT COUNT(DISTINCT participant_id) FROM customer_memberships WHERE hq_id = $1 AND is_active = true AND participant_id IS NOT NULL) as active_members,
             (SELECT COUNT(*) FROM participants WHERE hq_id = $1) as total_students
         "#,
-        hq_id
     )
+    .bind(hq_id)
     .fetch_one(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to fetch HQ dashboard analytics: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     let conversion_rate = if stats.leads_count.unwrap_or(0) > 0 {
         (stats.members_count.unwrap_or(0) as f64 / stats.leads_count.unwrap_or(0) as f64) * 100.0
@@ -331,22 +261,19 @@ pub async fn get_hq_dashboard_analytics_handler(
     }))
 }
 
-// GET /api/v1/hq/dashboard/pending-staff - 待入职员工列表
 pub async fn get_hq_dashboard_pending_staff_handler(
     State(state): State<AppState>,
     claims: Claims,
-) -> Result<Json<Vec<PendingStaff>>, StatusCode> {
+) -> AppResult<Json<Vec<PendingStaff>>> {
     if !claims.roles.iter().any(|r| r == "role.hq.admin" || r == "role.hq.hr") {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("hq.admin or hq.hr required".to_string()));
     }
-
-    let hq_id = claims.hq_id;
 
     let staff = sqlx::query_as::<_, PendingStaff>(
         r#"
-        SELECT 
+        SELECT
             u.full_name,
-            COALESCE(r.name, '员工') as role_name,
+            COALESCE(r.name_key, '员工') as role_name,
             u.created_at
         FROM users u
         LEFT JOIN user_roles ur ON u.id = ur.user_id
@@ -356,13 +283,17 @@ pub async fn get_hq_dashboard_pending_staff_handler(
         LIMIT 10
         "#
     )
-    .bind(hq_id)
+    .bind(claims.hq_id)
     .fetch_all(&state.db_pool)
-    .await
-    .map_err(|e| {
-        tracing::error!("Failed to fetch pending staff: {}", e);
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .await?;
 
     Ok(Json(staff))
+}
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::get;
+    axum::Router::new()
+        .route("/api/v1/hq/dashboard/stats", get(get_hq_dashboard_stats_handler))
+        .route("/api/v1/hq/dashboard/analytics", get(get_hq_dashboard_analytics_handler))
+        .route("/api/v1/hq/dashboard/pending-staff", get(get_hq_dashboard_pending_staff_handler))
 }

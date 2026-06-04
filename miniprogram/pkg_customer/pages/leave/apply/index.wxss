@@ -1,4 +1,12 @@
-.container {
-  min-height: 100vh;
-  background: #f5f5f5;
-}
+.container { min-height: 100vh; background: #f5f5f5; padding: 24rpx 24rpx 60rpx; }
+.card { background: white; border-radius: 24rpx; padding: 32rpx; box-shadow: 0 2rpx 16rpx rgba(0,0,0,0.06); margin-bottom: 32rpx; }
+.card-title { font-size: 28rpx; font-weight: 700; color: #374151; margin-bottom: 28rpx; padding-bottom: 16rpx; border-bottom: 1rpx solid #f3f4f6; }
+.form-item { margin-bottom: 28rpx; }
+.form-label { font-size: 26rpx; color: #6b7280; display: block; margin-bottom: 12rpx; }
+.form-input { width: 100%; height: 80rpx; border: 1rpx solid #e5e7eb; border-radius: 16rpx; padding: 0 24rpx; font-size: 28rpx; color: #374151; box-sizing: border-box; }
+.form-picker { display: flex; justify-content: space-between; align-items: center; height: 80rpx; border: 1rpx solid #e5e7eb; border-radius: 16rpx; padding: 0 24rpx; font-size: 28rpx; color: #374151; }
+.picker-arrow { color: #9ca3af; font-size: 32rpx; }
+.form-textarea { width: 100%; height: 160rpx; border: 1rpx solid #e5e7eb; border-radius: 16rpx; padding: 20rpx 24rpx; font-size: 28rpx; color: #374151; box-sizing: border-box; }
+.char-count { font-size: 22rpx; color: #9ca3af; text-align: right; display: block; margin-top: 8rpx; }
+.submit-btn { background: #374151; color: white; text-align: center; padding: 32rpx; border-radius: 20rpx; font-size: 30rpx; font-weight: 700; }
+.submit-btn.disabled { background: #9ca3af; }

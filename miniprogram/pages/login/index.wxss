@@ -1,11 +1,17 @@
-/* pages/login/index.wxss */
+/* Login Page - Soft UI Evolution */
+@import '/styles/soft-theme.wxss';
+
+page {
+  background: linear-gradient(135deg, #87CEEB 0%, #A78BFA 100%);
+  min-height: 100vh;
+}
+
 .container {
   padding: 48rpx;
   display: flex;
   flex-direction: column;
   height: 100vh;
   box-sizing: border-box;
-  background-color: #fff;
 }
 
 .header {
@@ -15,47 +21,70 @@
 
 .title {
   display: block;
-  font-size: 48rpx;
-  font-weight: bold;
-  color: #333;
+  font-size: 56rpx;
+  font-weight: 900;
+  color: #FFFFFF;
   margin-bottom: 16rpx;
+  text-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.1);
 }
 
 .subtitle {
   font-size: 28rpx;
-  color: #999;
+  color: rgba(255, 255, 255, 0.85);
 }
 
 .login-form {
   width: 100%;
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 32rpx;
+  padding: 48rpx;
+  box-shadow: 0 16rpx 64rpx rgba(0, 0, 0, 0.15);
+  backdrop-filter: blur(10rpx);
 }
 
 .input-group {
   margin-bottom: 40rpx;
-  border-bottom: 1rpx solid #eee;
-  padding-bottom: 20rpx;
 }
 
 .label {
   display: block;
   font-size: 24rpx;
-  color: #666;
+  color: #64748B;
   margin-bottom: 16rpx;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1rpx;
 }
 
 .input {
+  width: 100%;
   font-size: 32rpx;
-  color: #333;
-  height: 48rpx;
+  color: #334155;
+  padding: 24rpx;
+  border-radius: 16rpx;
+  border: 2rpx solid #E2E8F0;
+  background: #FFFFFF;
+  transition: all 0.3s ease;
+}
+
+.input:focus {
+  border-color: #87CEEB;
+  box-shadow: 0 0 0 6rpx rgba(135, 206, 235, 0.1);
 }
 
 .btn-login {
   margin-top: 60rpx;
-  background-color: #007AFF;
+  background: linear-gradient(135deg, #87CEEB, #A78BFA);
   color: white;
-  border-radius: 44rpx;
+  border-radius: 24rpx;
   font-size: 32rpx;
-  font-weight: 500;
+  font-weight: 700;
+  box-shadow: 0 8rpx 30rpx rgba(135, 206, 235, 0.4);
+  border: none;
+}
+
+.btn-login::after {
+  border: none;
 }
 
 .footer-debug {
@@ -66,6 +95,6 @@
 
 .debug-text {
   font-size: 24rpx;
-  color: #ccc;
+  color: rgba(255, 255, 255, 0.6);
   text-decoration: underline;
 }

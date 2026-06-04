@@ -1,6 +1,8 @@
 {
   "usingComponents": {
-    "dynamic-tab-bar": "/components/dynamic-tab-bar/index"
+    "dynamic-tab-bar": "/components/dynamic-tab-bar/index",
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
   },
   "navigationBarTitleText": "我的课表",
   "enablePullDownRefresh": true

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO finance_payment_records (order_id, hq_id, base_id, amount_cents, channel, status, prepay_id, payer_name)\n        VALUES ($1, $2, $3, $4, 'wechat_pay', 'PENDING', $5, 'WeChat Pay')\n        ON CONFLICT DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d10c339a3ee662897b5151730d33391a5a9b6f67540388b56fa25470c795dc7f"
+}

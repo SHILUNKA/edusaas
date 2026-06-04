@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT SUM(amount_cents) FROM expenses WHERE base_id = $1 AND status = 'approved' AND created_at >= date_trunc('month', CURRENT_DATE)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sum",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9387479b1cf2003350d8a7553aec92f62da73855f48860bafa2ad378aeafd672"
+}

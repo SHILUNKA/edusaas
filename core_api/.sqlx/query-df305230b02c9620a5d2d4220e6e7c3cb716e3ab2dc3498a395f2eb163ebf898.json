@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE orders \n        SET \n            paid_amount_cents = paid_amount_cents + $1,\n            status = CASE \n                WHEN (paid_amount_cents + $1) >= total_amount_cents THEN 'paid'::order_status \n                ELSE status \n            END,\n            updated_at = NOW()\n        WHERE id = $2\n        RETURNING id, status::TEXT as status\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "status",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "df305230b02c9620a5d2d4220e6e7c3cb716e3ab2dc3498a395f2eb163ebf898"
+}

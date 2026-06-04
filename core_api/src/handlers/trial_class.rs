@@ -1,6 +1,6 @@
 /*
  * src/handlers/trial_class.rs
- * 职责: 试听课管理 - Trial Class Management for Base Admin
+ * 职责: 试听课管理 (P7: 迁移至 AppError)
  */
 use axum::{
     extract::{Path, Query, State},
@@ -8,12 +8,8 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
-use super::AppState;
+use super::{AppError, AppResult, AppState};
 use crate::models::Claims;
-
-// ==========================================
-// 1. Data Models
-// ==========================================
 
 #[derive(Serialize)]
 pub struct TrialClassItem {
@@ -26,7 +22,7 @@ pub struct TrialClassItem {
     pub parent_name: String,
     pub parent_phone: String,
     pub parent_wechat: Option<String>,
-    pub scheduled_at: String, // ISO 8601
+    pub scheduled_at: String,
     pub duration: i32,
     pub teacher_id: Option<uuid::Uuid>,
     pub teacher_name: Option<String>,
@@ -35,7 +31,7 @@ pub struct TrialClassItem {
     pub status: String,
     pub student_performance: Option<i32>,
     pub parent_satisfaction: Option<i32>,
-   pub conversion_intent: Option<String>,
+    pub conversion_intent: Option<String>,
     pub notes: Option<String>,
     pub created_at: String,
 }
@@ -49,7 +45,7 @@ pub struct CreateTrialClassPayload {
     pub parent_name: String,
     pub parent_phone: String,
     pub parent_wechat: Option<String>,
-    pub scheduled_at: String, // ISO 8601 format
+    pub scheduled_at: String,
     pub duration: Option<i32>,
     pub teacher_id: Option<uuid::Uuid>,
     pub classroom: Option<String>,
@@ -81,153 +77,99 @@ pub struct TrialClassQuery {
     pub status: Option<String>,
 }
 
-// ==========================================
-// 2. API Handlers
-// ==========================================
+#[derive(sqlx::FromRow)]
+struct TrialClassRow {
+    id: uuid::Uuid,
+    base_id: uuid::Uuid,
+    lead_id: Option<uuid::Uuid>,
+    student_name: String,
+    student_age: Option<i32>,
+    student_grade: Option<String>,
+    parent_name: String,
+    parent_phone: String,
+    parent_wechat: Option<String>,
+    scheduled_at: chrono::DateTime<chrono::Utc>,
+    duration: i32,
+    teacher_id: Option<uuid::Uuid>,
+    teacher_name: Option<String>,
+    classroom: Option<String>,
+    course_type: Option<String>,
+    status: String,
+    student_performance: Option<i32>,
+    parent_satisfaction: Option<i32>,
+    conversion_intent: Option<String>,
+    notes: Option<String>,
+    created_at: chrono::DateTime<chrono::Utc>,
+}
 
-// GET /api/v1/base/trial-classes - 获取试听课列表
+fn row_to_item(row: TrialClassRow) -> TrialClassItem {
+    TrialClassItem {
+        id: row.id, base_id: row.base_id, lead_id: row.lead_id,
+        student_name: row.student_name, student_age: row.student_age,
+        student_grade: row.student_grade, parent_name: row.parent_name,
+        parent_phone: row.parent_phone, parent_wechat: row.parent_wechat,
+        scheduled_at: row.scheduled_at.to_rfc3339(), duration: row.duration,
+        teacher_id: row.teacher_id, teacher_name: row.teacher_name,
+        classroom: row.classroom, course_type: row.course_type, status: row.status,
+        student_performance: row.student_performance,
+        parent_satisfaction: row.parent_satisfaction,
+        conversion_intent: row.conversion_intent, notes: row.notes,
+        created_at: row.created_at.to_rfc3339(),
+    }
+}
+
+const TRIAL_CLASS_SELECT: &str = r#"
+    SELECT
+        tc.id, tc.base_id, tc.lead_id,
+        tc.student_name, tc.student_age, tc.student_grade,
+        tc.parent_name, tc.parent_phone, tc.parent_wechat,
+        tc.scheduled_at, tc.duration, tc.teacher_id,
+        u.full_name as teacher_name,
+        tc.classroom, tc.course_type, tc.status,
+        tc.student_performance, tc.parent_satisfaction,
+        tc.conversion_intent, tc.notes, tc.created_at
+    FROM trial_classes tc
+    LEFT JOIN users u ON tc.teacher_id = u.id
+"#;
+
 pub async fn get_trial_classes_handler(
     State(state): State<AppState>,
     claims: Claims,
     Query(params): Query<TrialClassQuery>,
-) -> Result<Json<Vec<TrialClassItem>>, StatusCode> {
-    // 检查权限：必须是基地角色
+) -> AppResult<Json<Vec<TrialClassItem>>> {
     if !claims.roles.iter().any(|r| r.starts_with("role.base.")) {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("base role required".to_string()));
     }
-
-    // 获取 base_id
-    let base_id = match claims.base_id {
-        Some(id) => id,
-        None => return Err(StatusCode::FORBIDDEN),
-    };
-
-    #[derive(sqlx::FromRow)]
-    struct TrialClassRow {
-        id: uuid::Uuid,
-        base_id: uuid::Uuid,
-        lead_id: Option<uuid::Uuid>,
-        student_name: String,
-        student_age: Option<i32>,
-        student_grade: Option<String>,
-        parent_name: String,
-        parent_phone: String,
-        parent_wechat: Option<String>,
-        scheduled_at: chrono::DateTime<chrono::Utc>,
-        duration: i32,
-        teacher_id: Option<uuid::Uuid>,
-        teacher_name: Option<String>,
-        classroom: Option<String>,
-        course_type: Option<String>,
-        status: String,
-        student_performance: Option<i32>,
-        parent_satisfaction: Option<i32>,
-        conversion_intent: Option<String>,
-        notes: Option<String>,
-        created_at: chrono::DateTime<chrono::Utc>,
-    }
+    let base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
 
     let rows = if let Some(ref status_val) = params.status {
-       sqlx::query_as::<_, TrialClassRow>(
-            r#"
-            SELECT 
-                tc.id, tc.base_id, tc.lead_id,
-                tc.student_name, tc.student_age, tc.student_grade,
-                tc.parent_name, tc.parent_phone, tc.parent_wechat,
-                tc.scheduled_at, tc.duration, tc.teacher_id,
-                u.full_name as teacher_name,
-                tc.classroom, tc.course_type, tc.status,
-                tc.student_performance, tc.parent_satisfaction,
-                tc.conversion_intent, tc.notes, tc.created_at
-            FROM trial_classes tc
-            LEFT JOIN users u ON tc.teacher_id = u.id
-            WHERE tc.base_id = $1 AND tc.status = $2
-            ORDER BY tc.scheduled_at DESC
-            "#
-        )
-        .bind(base_id)
-        .bind(status_val)
-        .fetch_all(&state.db_pool)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        sqlx::query_as::<_, TrialClassRow>(&format!("{} WHERE tc.base_id = $1 AND tc.status = $2 ORDER BY tc.scheduled_at DESC", TRIAL_CLASS_SELECT))
+            .bind(base_id).bind(status_val).fetch_all(&state.db_pool).await?
     } else {
-        sqlx::query_as::<_, TrialClassRow>(
-            r#"
-            SELECT 
-                tc.id, tc.base_id, tc.lead_id,
-                tc.student_name, tc.student_age, tc.student_grade,
-                tc.parent_name, tc.parent_phone, tc.parent_wechat,
-                tc.scheduled_at, tc.duration, tc.teacher_id,
-                u.full_name as teacher_name,
-                tc.classroom, tc.course_type, tc.status,
-                tc.student_performance, tc.parent_satisfaction,
-                tc.conversion_intent, tc.notes, tc.created_at
-            FROM trial_classes tc
-            LEFT JOIN users u ON tc.teacher_id = u.id
-            WHERE tc.base_id = $1
-            ORDER BY tc.scheduled_at DESC
-            "#
-        )
-        .bind(base_id)
-        .fetch_all(&state.db_pool)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        sqlx::query_as::<_, TrialClassRow>(&format!("{} WHERE tc.base_id = $1 ORDER BY tc.scheduled_at DESC", TRIAL_CLASS_SELECT))
+            .bind(base_id).fetch_all(&state.db_pool).await?
     };
 
-    let trial_classes: Vec<TrialClassItem> = rows
-        .into_iter()
-        .map(|row| TrialClassItem {
-            id: row.id,
-            base_id: row.base_id,
-            lead_id: row.lead_id,
-            student_name: row.student_name,
-            student_age: row.student_age,
-            student_grade: row.student_grade,
-            parent_name: row.parent_name,
-            parent_phone: row.parent_phone,
-            parent_wechat: row.parent_wechat,
-            scheduled_at: row.scheduled_at.to_rfc3339(),
-            duration: row.duration,
-            teacher_id: row.teacher_id,
-            teacher_name: row.teacher_name,
-            classroom: row.classroom,
-            course_type: row.course_type,
-            status: row.status,
-            student_performance: row.student_performance,
-            parent_satisfaction: row.parent_satisfaction,
-            conversion_intent: row.conversion_intent,
-            notes: row.notes,
-            created_at: row.created_at.to_rfc3339(),
-        })
-        .collect();
-
-    Ok(Json(trial_classes))
+    Ok(Json(rows.into_iter().map(row_to_item).collect()))
 }
 
-// POST /api/v1/base/trial-classes - 创建试听课
 pub async fn create_trial_class_handler(
     State(state): State<AppState>,
     claims: Claims,
     Json(payload): Json<CreateTrialClassPayload>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
+) -> AppResult<Json<serde_json::Value>> {
     if !claims.roles.iter().any(|r| r.starts_with("role.base.")) {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AppError::Forbidden("base role required".to_string()));
     }
+    let base_id = claims.base_id.ok_or_else(|| AppError::Forbidden("base_id required".to_string()))?;
 
-    let base_id = match claims.base_id {
-        Some(id) => id,
-        None => return Err(StatusCode::FORBIDDEN),
-    };
-
-    // 解析 scheduled_at
     let scheduled_at = chrono::DateTime::parse_from_rfc3339(&payload.scheduled_at)
-        .map_err(|_| StatusCode::BAD_REQUEST)?
+        .map_err(|_| AppError::BadRequest("invalid scheduled_at format".to_string()))?
         .with_timezone(&chrono::Utc);
 
     let trial_class_id = uuid::Uuid::new_v4();
 
-    // Create trial class
-    sqlx::query!(
+    sqlx::query(
         r#"
         INSERT INTO trial_classes (
             id, base_id, lead_id, student_name, student_age, student_grade,
@@ -237,150 +179,71 @@ pub async fn create_trial_class_handler(
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
         "#,
-        trial_class_id,
-        base_id,
-        payload.lead_id,
-        payload.student_name,
-        payload.student_age,
-        payload.student_grade,
-        payload.parent_name,
-        payload.parent_phone,
-        payload.parent_wechat,
-        scheduled_at,
-        payload.duration.unwrap_or(60),
-        payload.teacher_id,
-        payload.classroom,
-        payload.course_type,
-        "pending",
-        payload.notes,
-        uuid::Uuid::parse_str(&claims.sub).unwrap_or_default()
     )
+    .bind(trial_class_id).bind(base_id).bind(payload.lead_id)
+    .bind(&payload.student_name).bind(payload.student_age).bind(&payload.student_grade)
+    .bind(&payload.parent_name).bind(&payload.parent_phone).bind(&payload.parent_wechat)
+    .bind(scheduled_at).bind(payload.duration.unwrap_or(60))
+    .bind(payload.teacher_id).bind(&payload.classroom).bind(&payload.course_type)
+    .bind("pending").bind(&payload.notes)
+    .bind(uuid::Uuid::parse_str(&claims.sub).unwrap_or_default())
     .execute(&state.db_pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .await?;
 
-    // Auto-create customer if not exists
-    let existing_customer = sqlx::query!(
-        "SELECT id FROM customers WHERE phone_number = $1 AND base_id = $2",
-        payload.parent_phone,
-        base_id
+    // Auto-create customer if not exists (best-effort)
+    let existing = sqlx::query_scalar::<_, uuid::Uuid>(
+        "SELECT id FROM customers WHERE phone_number = $1 AND base_id = $2"
     )
-    .fetch_optional(&state.db_pool)
-    .await
-    .unwrap_or(None);
+    .bind(&payload.parent_phone).bind(base_id)
+    .fetch_optional(&state.db_pool).await.unwrap_or(None);
 
-    if existing_customer.is_none() {
-        let new_customer_id = uuid::Uuid::new_v4();
-        // Use a safe default for customer_type if not provided in DB default
-        let _ = sqlx::query!(
+    if existing.is_none() {
+        let _ = sqlx::query(
             r#"
-            INSERT INTO customers (
-                id, hq_id, base_id, name, phone_number, wechat_openid, 
-                customer_type, lead_source, created_at, updated_at
-            )
+            INSERT INTO customers (id, hq_id, base_id, name, phone_number, wechat_openid,
+                customer_type, lead_source, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, $6, 'prospect', 'trial_class', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
             "#,
-            new_customer_id,
-            claims.hq_id,
-            base_id,
-            payload.parent_name,
-            payload.parent_phone,
-            payload.parent_wechat
         )
-        .execute(&state.db_pool)
-        .await;
-        // We log error but don't fail the request if customer creation fails
+        .bind(uuid::Uuid::new_v4()).bind(claims.hq_id).bind(base_id)
+        .bind(&payload.parent_name).bind(&payload.parent_phone).bind(&payload.parent_wechat)
+        .execute(&state.db_pool).await;
     }
 
-    Ok(Json(serde_json::json!({
-        "id": trial_class_id,
-        "message": "Trial class created successfully"
-    })))
+    Ok(Json(serde_json::json!({ "id": trial_class_id, "message": "Trial class created successfully" })))
 }
 
-// GET /api/v1/base/trial-classes/:id - 获取试听课详情
 pub async fn get_trial_class_handler(
     State(state): State<AppState>,
     _claims: Claims,
     Path(trial_class_id): Path<uuid::Uuid>,
-) -> Result<Json<TrialClassItem>, StatusCode> {
-    let row = sqlx::query!(
-        r#"
-        SELECT 
-            tc.id as "id!: uuid::Uuid",
-            tc.base_id as "base_id!: uuid::Uuid",
-            tc.lead_id as "lead_id: uuid::Uuid",
-            tc.student_name,
-            tc.student_age,
-            tc.student_grade,
-            tc.parent_name,
-            tc.parent_phone,
-            tc.parent_wechat,
-            tc.scheduled_at,
-            tc.duration,
-            tc.teacher_id as "teacher_id: uuid::Uuid",
-            u.full_name as teacher_name,
-            tc.classroom,
-            tc.course_type,
-            tc.status,
-            tc.student_performance,
-            tc.parent_satisfaction,
-            tc.conversion_intent,
-            tc.notes,
-            tc.created_at
-        FROM trial_classes tc
-        LEFT JOIN users u ON tc.teacher_id = u.id
-        WHERE tc.id = $1
-        "#,
-        trial_class_id
-    )
-    .fetch_one(&state.db_pool)
-    .await
-    .map_err(|_| StatusCode::NOT_FOUND)?;
+) -> AppResult<Json<TrialClassItem>> {
+    let row = sqlx::query_as::<_, TrialClassRow>(&format!("{} WHERE tc.id = $1", TRIAL_CLASS_SELECT))
+        .bind(trial_class_id)
+        .fetch_optional(&state.db_pool)
+        .await?
+        .ok_or_else(|| AppError::NotFound("trial class not found".to_string()))?;
 
-    Ok(Json(TrialClassItem {
-        id: row.id,
-        base_id: row.base_id,
-        lead_id: row.lead_id,
-        student_name: row.student_name,
-        student_age: row.student_age,
-        student_grade: row.student_grade,
-        parent_name: row.parent_name,
-        parent_phone: row.parent_phone,
-        parent_wechat: row.parent_wechat,
-        scheduled_at: row.scheduled_at.to_rfc3339(),
-        duration: row.duration.unwrap_or(60),
-        teacher_id: row.teacher_id,
-        teacher_name: row.teacher_name,
-        classroom: row.classroom,
-        course_type: row.course_type,
-        status: row.status,
-        student_performance: row.student_performance,
-        parent_satisfaction: row.parent_satisfaction,
-        conversion_intent: row.conversion_intent,
-        notes: row.notes,
-        created_at: row.created_at.unwrap_or_else(chrono::Utc::now).to_rfc3339(),
-    }))
+    Ok(Json(row_to_item(row)))
 }
 
-// PUT /api/v1/base/trial-classes/:id - 更新试听课
 pub async fn update_trial_class_handler(
     State(state): State<AppState>,
     _claims: Claims,
     Path(trial_class_id): Path<uuid::Uuid>,
     Json(payload): Json<UpdateTrialClassPayload>,
-) -> Result<StatusCode, StatusCode> {
+) -> AppResult<StatusCode> {
     let scheduled_at = if let Some(ref dt_str) = payload.scheduled_at {
         Some(
             chrono::DateTime::parse_from_rfc3339(dt_str)
-                .map_err(|_| StatusCode::BAD_REQUEST)?
+                .map_err(|_| AppError::BadRequest("invalid scheduled_at format".to_string()))?
                 .with_timezone(&chrono::Utc),
         )
     } else {
         None
     };
 
-    sqlx::query!(
+    sqlx::query(
         r#"
         UPDATE trial_classes
         SET scheduled_at = COALESCE($1, scheduled_at),
@@ -393,31 +256,22 @@ pub async fn update_trial_class_handler(
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $8
         "#,
-        scheduled_at,
-        payload.duration,
-        payload.teacher_id,
-        payload.classroom,
-        payload.course_type,
-        payload.status,
-        payload.notes,
-        trial_class_id
     )
-    .execute(&state.db_pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .bind(scheduled_at).bind(payload.duration).bind(payload.teacher_id)
+    .bind(&payload.classroom).bind(&payload.course_type)
+    .bind(&payload.status).bind(&payload.notes).bind(trial_class_id)
+    .execute(&state.db_pool).await?;
 
     Ok(StatusCode::OK)
 }
 
-// POST /api/v1/base/trial-classes/:id/feedback - 添加反馈
 pub async fn add_trial_class_feedback_handler(
     State(state): State<AppState>,
     claims: Claims,
     Path(trial_class_id): Path<uuid::Uuid>,
     Json(payload): Json<TrialClassFeedback>,
-) -> Result<StatusCode, StatusCode> {
-    // 1. Update trial class feedback and status
-    sqlx::query!(
+) -> AppResult<StatusCode> {
+    sqlx::query(
         r#"
         UPDATE trial_classes
         SET feedback = $1,
@@ -428,86 +282,76 @@ pub async fn add_trial_class_feedback_handler(
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $5
         "#,
-        payload.feedback,
-        payload.student_performance,
-        payload.parent_satisfaction,
-        payload.conversion_intent,
-        trial_class_id
     )
-    .execute(&state.db_pool)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .bind(&payload.feedback).bind(payload.student_performance)
+    .bind(payload.parent_satisfaction).bind(&payload.conversion_intent)
+    .bind(trial_class_id)
+    .execute(&state.db_pool).await?;
 
-    // 2. If conversion intent is high or medium, try to convert lead to customer
     if payload.conversion_intent == "high" || payload.conversion_intent == "medium" {
-        // Fetch trial class details to get student/parent info
-        let trial_class = sqlx::query!(
-            r#"
-            SELECT base_id, lead_id, parent_name, parent_phone, parent_wechat
-            FROM trial_classes
-            WHERE id = $1
-            "#,
-            trial_class_id
-        )
-        .fetch_optional(&state.db_pool)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        #[derive(sqlx::FromRow)]
+        struct TrialInfo {
+            base_id: uuid::Uuid,
+            lead_id: Option<uuid::Uuid>,
+            parent_name: String,
+            parent_phone: String,
+            parent_wechat: Option<String>,
+        }
 
-        if let Some(tc) = trial_class {
-            // Check if customer already exists by phone
-            let existing_customer_id = sqlx::query_scalar::<_, uuid::Uuid>(
+        let tc = sqlx::query_as::<_, TrialInfo>(
+            "SELECT base_id, lead_id, parent_name, parent_phone, parent_wechat FROM trial_classes WHERE id = $1"
+        )
+        .bind(trial_class_id)
+        .fetch_optional(&state.db_pool)
+        .await?;
+
+        if let Some(tc) = tc {
+            let existing_id = sqlx::query_scalar::<_, uuid::Uuid>(
                 "SELECT id FROM customers WHERE phone_number = $1 AND base_id = $2"
             )
-            .bind(&tc.parent_phone)
-            .bind(tc.base_id)
-            .fetch_optional(&state.db_pool)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            .bind(&tc.parent_phone).bind(tc.base_id)
+            .fetch_optional(&state.db_pool).await?;
 
-            let customer_id = if let Some(id) = existing_customer_id {
+            let customer_id = if let Some(id) = existing_id {
                 id
             } else {
-                // Create new customer
-                let new_customer_id = uuid::Uuid::new_v4();
-                sqlx::query!(
+                let new_id = uuid::Uuid::new_v4();
+                sqlx::query(
                     r#"
                     INSERT INTO customers (id, hq_id, base_id, name, phone_number, wechat_openid, created_at, updated_at)
                     VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                     "#,
-                    new_customer_id,
-                    claims.hq_id,
-                    tc.base_id,
-                    tc.parent_name,
-                    tc.parent_phone,
-                    tc.parent_wechat
                 )
-                .execute(&state.db_pool)
-                .await
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                
-                new_customer_id
+                .bind(new_id).bind(claims.hq_id).bind(tc.base_id)
+                .bind(&tc.parent_name).bind(&tc.parent_phone).bind(&tc.parent_wechat)
+                .execute(&state.db_pool).await?;
+                new_id
             };
 
-            // If linked to a lead, update the lead status
             if let Some(lead_id) = tc.lead_id {
-                sqlx::query!(
+                sqlx::query(
                     r#"
-                    UPDATE leads 
-                    SET status = 'converted', 
-                        converted_to_customer_id = $1, 
+                    UPDATE leads
+                    SET status = 'converted',
+                        converted_to_customer_id = $1,
                         converted_at = CURRENT_TIMESTAMP,
                         updated_at = CURRENT_TIMESTAMP
                     WHERE id = $2 AND converted_to_customer_id IS NULL
                     "#,
-                    customer_id,
-                    lead_id
                 )
-                .execute(&state.db_pool)
-                .await
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                .bind(customer_id).bind(lead_id)
+                .execute(&state.db_pool).await?;
             }
         }
     }
 
     Ok(StatusCode::OK)
+}
+
+pub fn routes() -> axum::Router<AppState> {
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route("/api/v1/base/trial-classes", get(get_trial_classes_handler).post(create_trial_class_handler))
+        .route("/api/v1/base/trial-classes/:id", get(get_trial_class_handler).put(update_trial_class_handler))
+        .route("/api/v1/base/trial-classes/:id/feedback", post(add_trial_class_feedback_handler))
 }

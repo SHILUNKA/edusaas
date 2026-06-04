@@ -1,6 +1,10 @@
 {
-    "navigationBarTitleText": "教师工作台",
-    "navigationBarBackgroundColor": "#4f46e5",
-    "navigationBarTextStyle": "white",
-    "enablePullDownRefresh": true
+  "navigationBarTitleText": "教师工作台",
+  "navigationBarBackgroundColor": "#4f46e5",
+  "navigationBarTextStyle": "white",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

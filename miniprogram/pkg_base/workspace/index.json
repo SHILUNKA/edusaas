@@ -1,5 +1,8 @@
 {
-  "usingComponents": {},
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  },
   "navigationBarTitleText": "校区工作台",
   "navigationStyle": "custom"
 }

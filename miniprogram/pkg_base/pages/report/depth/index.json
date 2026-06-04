@@ -1,5 +1,9 @@
 {
-    "navigationBarTitleText": "深度报表",
-    "enablePullDownRefresh": true,
-    "backgroundColor": "#f8fafc"
+  "navigationBarTitleText": "深度报表",
+  "enablePullDownRefresh": true,
+  "backgroundColor": "#f8fafc",
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

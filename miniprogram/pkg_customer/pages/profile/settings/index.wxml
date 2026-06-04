@@ -1,5 +1,18 @@
 <view class="container">
-  <view style="padding: 100rpx; text-align: center;">
-    <text>页面开发中...</text>
+  <view class="section">
+    <view class="cell disabled">
+      <text class="cell-label">修改手机号</text>
+      <text class="cell-right muted">暂不开放</text>
+    </view>
+    <view class="cell disabled">
+      <text class="cell-label">隐私政策</text>
+      <text class="cell-arrow">›</text>
+    </view>
+    <view class="cell disabled">
+      <text class="cell-label">关于我们</text>
+      <text class="cell-arrow">›</text>
+    </view>
   </view>
+
+  <view class="logout-btn" bindtap="onLogout">退出登录</view>
 </view>

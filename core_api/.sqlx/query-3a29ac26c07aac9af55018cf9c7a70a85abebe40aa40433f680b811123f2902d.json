@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT p.name, pp.current_total_points, hr.name_key as \"rank_name?\"\n        FROM participants p\n        LEFT JOIN participant_profiles pp ON p.id = pp.participant_id\n        LEFT JOIN honor_ranks hr ON pp.current_honor_rank_id = hr.id\n        WHERE p.id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "current_total_points",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "rank_name?",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3a29ac26c07aac9af55018cf9c7a70a85abebe40aa40433f680b811123f2902d"
+}

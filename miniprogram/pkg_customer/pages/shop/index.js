@@ -29,19 +29,46 @@ Page({
     }
   },
 
-  onBuy(e) {
+  async onBuy(e) {
     const { id } = e.currentTarget.dataset;
-    wx.showModal({
-      title: '预约咨询',
-      content: '目前仅支持线下签约，是否拨打基地电话咨询？',
-      success: (res) => {
-        if (res.confirm) {
-          wx.makePhoneCall({
-            phoneNumber: '0571-XXXXXXXX' // 哑巴湖基地电话
-          });
-        }
-      }
+    const tier = this.data.tiers.find(t => t.id === id);
+    if (!tier) return;
+
+    const price = (tier.price_in_cents / 100).toFixed(2);
+    const typeLabel = tier.tier_type === 'usage_based'
+      ? `${tier.usage_count}课时`
+      : `有效期${tier.duration_days}天`;
+
+    const confirmed = await new Promise(resolve => {
+      wx.showModal({
+        title: '确认购买',
+        content: `${tier.name_key} · ${typeLabel}\n价格：¥${price}`,
+        confirmText: '去支付',
+        success: res => resolve(res.confirm),
+      });
     });
+
+    if (!confirmed) return;
+
+    wx.showLoading({ title: '创建订单...' });
+    try {
+      const order = await CustomerService.createOrder({
+        name: tier.name_key,
+        total_amount: tier.price_in_cents / 100,
+        description: `${tier.name_key} · ${typeLabel}`,
+      });
+
+      wx.hideLoading();
+      if (order && order.id) {
+        wx.navigateTo({
+          url: `/pkg_customer/pages/profile/orders/detail/index?id=${order.id}`,
+        });
+      }
+    } catch (err) {
+      wx.hideLoading();
+      wx.showToast({ title: '创建订单失败', icon: 'none' });
+      console.error('createOrder failed:', err);
+    }
   },
 
   onPullDownRefresh() {

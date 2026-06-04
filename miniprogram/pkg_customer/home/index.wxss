@@ -1,1 +1,4 @@
+/* Soft UI Evolution */
+@import '/styles/soft-theme.wxss';
+
 /* pkg_consumer/home/index.wxss */

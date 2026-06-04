@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT oi.name, COUNT(DISTINCT o.id) as count\n                FROM order_items oi\n                JOIN orders o ON oi.order_id = o.id\n                WHERE o.base_id = $1 AND o.status = 'paid'\n                GROUP BY oi.name\n                ORDER BY count DESC\n                LIMIT 5\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "count",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "13cae1d2ec870cde953e7239950838727be1cba8cc445f548909d853b15bb47a"
+}

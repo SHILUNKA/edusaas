@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT teacher_feedback as \"teacher_feedback!\" FROM class_enrollments WHERE participant_id = $1 AND teacher_feedback IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "teacher_feedback!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "149c06bbc29509baba80fbd88275919a6d17f410d7e26f1b4945ac133d8f46dd"
+}

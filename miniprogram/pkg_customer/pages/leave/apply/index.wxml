@@ -1,5 +1,48 @@
 <view class="container">
-  <view style="padding: 100rpx; text-align: center;">
-    <text>页面开发中...</text>
+  <view class="card">
+    <view class="card-title">请假信息</view>
+
+    <view class="form-item">
+      <text class="form-label">学员姓名</text>
+      <input class="form-input" value="{{studentName}}" bindinput="onNameInput" placeholder="请输入学员姓名" />
+    </view>
+
+    <view class="form-item">
+      <text class="form-label">请假类型</text>
+      <picker bindchange="onTypeChange" value="{{typeIndex}}" range="{{leaveTypes}}">
+        <view class="form-picker">
+          {{leaveTypes[typeIndex]}}
+          <text class="picker-arrow">›</text>
+        </view>
+      </picker>
+    </view>
+
+    <view class="form-item">
+      <text class="form-label">开始日期</text>
+      <picker mode="date" value="{{startDate}}" bindchange="onStartDateChange">
+        <view class="form-picker">
+          {{startDate || '请选择'}}<text class="picker-arrow">›</text>
+        </view>
+      </picker>
+    </view>
+
+    <view class="form-item">
+      <text class="form-label">结束日期</text>
+      <picker mode="date" value="{{endDate}}" bindchange="onEndDateChange">
+        <view class="form-picker">
+          {{endDate || '请选择'}}<text class="picker-arrow">›</text>
+        </view>
+      </picker>
+    </view>
+
+    <view class="form-item">
+      <text class="form-label">请假原因</text>
+      <textarea class="form-textarea" value="{{reason}}" bindinput="onReasonInput" placeholder="请详细说明请假原因（5-200字）" maxlength="200" />
+      <text class="char-count">{{reason.length}}/200</text>
+    </view>
+  </view>
+
+  <view class="submit-btn {{submitting ? 'disabled' : ''}}" bindtap="onSubmit">
+    {{submitting ? '提交中...' : '提交申请'}}
   </view>
 </view>

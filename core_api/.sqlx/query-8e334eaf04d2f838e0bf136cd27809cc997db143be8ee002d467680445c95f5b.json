@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT \n            COUNT(*) as \"count!\",\n            COALESCE(SUM(total_amount_cents), 0) as \"amount!\"\n        FROM orders\n        WHERE base_id = $1\n          AND type = 'b2b'\n          AND status IN ('pending', 'partial_paid')\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "amount!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "8e334eaf04d2f838e0bf136cd27809cc997db143be8ee002d467680445c95f5b"
+}

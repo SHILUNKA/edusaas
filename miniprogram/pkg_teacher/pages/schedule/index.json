@@ -1,4 +1,7 @@
 {
-    "navigationBarTitleText": "我的课表",
-    "usingComponents": {}
+  "navigationBarTitleText": "我的课表",
+  "usingComponents": {
+    "soft-card": "/components/soft-card/index",
+    "soft-button": "/components/soft-button/index"
+  }
 }

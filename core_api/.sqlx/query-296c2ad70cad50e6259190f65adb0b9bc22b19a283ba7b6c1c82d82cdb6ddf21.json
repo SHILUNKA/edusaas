@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE trial_classes\n        SET scheduled_at = COALESCE($1, scheduled_at),\n            duration = COALESCE($2, duration),\n            teacher_id = COALESCE($3, teacher_id),\n            classroom = COALESCE($4, classroom),\n            course_type = COALESCE($5, course_type),\n            status = COALESCE($6, status),\n            notes = COALESCE($7, notes),\n            updated_at = CURRENT_TIMESTAMP\n        WHERE id = $8\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int4",
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "296c2ad70cad50e6259190f65adb0b9bc22b19a283ba7b6c1c82d82cdb6ddf21"
+}

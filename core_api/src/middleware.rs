@@ -10,7 +10,7 @@ use axum::{
 };
 use jsonwebtoken::{decode, DecodingKey, Validation};
 use uuid::Uuid;
-use crate::models::Claims;
+use crate::models::{Claims, CONSUMER_ROLE};
 
 /// 受保护路由所需的角色族（端到端隔离层）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,7 +82,7 @@ pub async fn auth_middleware(
         }
         Claims {
             sub: "02352317-d905-4429-9bc7-577e4907660c".to_string(), // 李希圣的ID
-            roles: vec!["CONSUMER".to_string()],
+            roles: vec![CONSUMER_ROLE.to_string()],
             hq_id: Uuid::parse_str("dc53fe5d-1212-4259-8350-bb443df1717e").unwrap(),
             base_id: Some(Uuid::parse_str("841e6e10-4507-467e-af42-ebbcff2dbb6e").unwrap()),
             base_name: Some("哑巴湖基地".to_string()),
@@ -118,7 +118,7 @@ pub async fn auth_middleware(
         .roles
         .iter()
         .any(|r| r.starts_with("role.base.") || r == "role.teacher");
-    let has_consumer = claims.roles.iter().any(|r| r == "CONSUMER");
+    let has_consumer = claims.is_consumer();
 
     let allowed = match tier {
         AccessTier::Consumer => has_consumer,

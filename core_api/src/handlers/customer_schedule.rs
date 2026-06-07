@@ -73,6 +73,8 @@ pub async fn get_customer_schedule_handler(
     claims: Claims,
     Query(params): Query<ScheduleQuery>,
 ) -> AppResult<Json<ScheduleResponse>> {
+    super::verify_participant_ownership(&state.db_pool, &claims, params.participant_id).await?;
+
     let classes = sqlx::query_as::<_, ClassScheduleRaw>(
         r#"
         SELECT
@@ -140,6 +142,8 @@ pub async fn get_course_balance_handler(
     claims: Claims,
     Query(params): Query<CourseBalanceQuery>,
 ) -> AppResult<Json<CourseBalanceResponse>> {
+    super::verify_participant_ownership(&state.db_pool, &claims, params.participant_id).await?;
+
     let memberships = sqlx::query_as::<_, MembershipBalanceRaw>(
         r#"
         SELECT

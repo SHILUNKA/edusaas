@@ -287,13 +287,15 @@ struct NoticeRow {
 
 pub async fn get_customer_participant_report_handler(
     State(state): State<AppState>,
-    _claims: Claims,
+    claims: Claims,
     Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> AppResult<Json<CustomerReportResponse>> {
     let participant_id_str = params.get("participant_id")
         .ok_or_else(|| AppError::BadRequest("participant_id required".to_string()))?;
     let participant_id = Uuid::parse_str(participant_id_str)
         .map_err(|_| AppError::BadRequest("invalid participant_id".to_string()))?;
+
+    super::verify_participant_ownership(&state.db_pool, &claims, participant_id).await?;
 
     let info = sqlx::query_as::<_, ParticipantReportInfo>(
         r#"

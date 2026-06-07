@@ -73,6 +73,8 @@ pub async fn get_customer_honor_handler(
     claims: Claims,
     Query(params): Query<HonorQuery>,
 ) -> AppResult<Json<HonorResponse>> {
+    super::verify_participant_ownership(&state.db_pool, &claims, params.participant_id).await?;
+
     let profile = sqlx::query_as::<_, ParticipantProfile>(
         r#"
         SELECT
@@ -213,6 +215,8 @@ pub async fn get_points_history_handler(
     claims: Claims,
     Query(params): Query<PointsHistoryQuery>,
 ) -> AppResult<Json<PointsHistoryResponse>> {
+    super::verify_participant_ownership(&state.db_pool, &claims, params.participant_id).await?;
+
     let page = params.page.unwrap_or(1).max(1);
     let limit = params.limit.unwrap_or(20).min(100);
     let offset = (page - 1) * limit;

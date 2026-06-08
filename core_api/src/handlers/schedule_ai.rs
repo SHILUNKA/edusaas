@@ -56,7 +56,7 @@ pub async fn get_teacher_config_handler(
     claims: Claims,
     Path(teacher_id): Path<Uuid>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let _ = claims.hq_id;
+    super::verify_teacher_in_scope(&state.db_pool, &claims, teacher_id).await?;
 
     let skills = sqlx::query_as::<_, TeacherSkill>(
         "SELECT tqc.course_id, c.name_key as course_name FROM teacher_qualified_courses tqc JOIN courses c ON tqc.course_id = c.id WHERE tqc.teacher_id = $1"
@@ -75,9 +75,9 @@ pub async fn update_teacher_skills_handler(
     Path(teacher_id): Path<Uuid>,
     Json(payload): Json<UpdateTeacherSkillsPayload>,
 ) -> AppResult<StatusCode> {
-    if !claims.roles.iter().any(|r| r.contains("admin")) {
-        return Err(AppError::Forbidden("admin role required".to_string()));
-    }
+    claims.require_hq_or_base_admin()?;
+    super::verify_teacher_in_scope(&state.db_pool, &claims, teacher_id).await?;
+
     let mut tx = state.db_pool.begin().await?;
 
     sqlx::query("DELETE FROM teacher_qualified_courses WHERE teacher_id = $1")
@@ -93,10 +93,12 @@ pub async fn update_teacher_skills_handler(
 
 pub async fn add_teacher_availability_handler(
     State(state): State<AppState>,
-    _claims: Claims,
+    claims: Claims,
     Path(teacher_id): Path<Uuid>,
     Json(payload): Json<CreateAvailabilityPayload>,
 ) -> AppResult<StatusCode> {
+    super::verify_teacher_in_scope(&state.db_pool, &claims, teacher_id).await?;
+
     let start = chrono::NaiveTime::parse_from_str(&payload.start_time, "%H:%M")
         .map_err(|_| AppError::BadRequest("invalid start_time format, use HH:MM".to_string()))?;
     let end = chrono::NaiveTime::parse_from_str(&payload.end_time, "%H:%M")
@@ -111,11 +113,24 @@ pub async fn add_teacher_availability_handler(
 
 pub async fn delete_teacher_availability_handler(
     State(state): State<AppState>,
-    _claims: Claims,
+    claims: Claims,
     Path(availability_id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
-    sqlx::query("DELETE FROM teacher_availability WHERE id = $1")
-        .bind(availability_id).execute(&state.db_pool).await?;
+    // 排班按 availability_id 删除：作用域直接写进 WHERE，仅允许删除本租户
+    // （HQ 全域 / 基地限本基地）教师名下的记录，杜绝跨基地/跨 HQ 删除。
+    let result = sqlx::query(
+        "DELETE FROM teacher_availability WHERE id = $1 AND teacher_id IN \
+         (SELECT user_id FROM teachers WHERE hq_id = $2 AND ($3::uuid IS NULL OR base_id = $3))",
+    )
+    .bind(availability_id)
+    .bind(claims.hq_id)
+    .bind(claims.base_id)
+    .execute(&state.db_pool)
+    .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(AppError::Forbidden("无权操作该排班或记录不存在".to_string()));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

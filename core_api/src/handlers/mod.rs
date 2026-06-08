@@ -94,6 +94,37 @@ pub async fn verify_participant_ownership(
     }
 }
 
+/// 校验某 teacher 在当前操作者的租户作用域内：必须同一 hq_id；若操作者隶属
+/// 某基地（claims.base_id 存在），则该 teacher 也必须属于同一基地。HQ 管理员
+/// （base_id 为 None）可管理本 HQ 下任意基地的教师。
+/// 所有按 Path teacher_id 增删改教师配置（技能/排班）的接口入口都必须先调用，
+/// 堵住跨基地/跨 HQ 越权写。不在作用域/不存在统一返回 Forbidden。
+pub async fn verify_teacher_in_scope(
+    pool: &PgPool,
+    claims: &crate::models::Claims,
+    teacher_id: Uuid,
+) -> AppResult<()> {
+    let in_scope = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM teachers \
+         WHERE user_id = $1 AND hq_id = $2 AND ($3::uuid IS NULL OR base_id = $3))",
+    )
+    .bind(teacher_id)
+    .bind(claims.hq_id)
+    .bind(claims.base_id)
+    .fetch_one(pool)
+    .await?;
+
+    if in_scope {
+        Ok(())
+    } else {
+        tracing::warn!(
+            "cross-tenant teacher write blocked: actor {} hq={} base={:?} teacher={}",
+            claims.sub, claims.hq_id, claims.base_id, teacher_id
+        );
+        Err(AppError::Forbidden("无权操作该教师".to_string()))
+    }
+}
+
 pub async fn toggle_status_common(
     pool: &PgPool,
     table_name: &str,

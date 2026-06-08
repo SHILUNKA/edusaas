@@ -1,5 +1,6 @@
 // pages/customer-login/index.js
 const AuthService = require('../../services/AuthService_Customer');
+const { isDevAutoLogin } = require('../../utils/devMode');
 
 const API_BASE_URL = 'http://localhost:8000/api/v1';
 
@@ -83,13 +84,13 @@ Page({
      * 微信一键登录（真实）
      */
     async onWechatLogin() {
-        // 🔧 开发模式下跳过登录
-        const DEV_MODE_AUTO_LOGIN = true;
+        // 🔧 开发模式下跳过登录（仅开发/体验版）
+        const DEV_MODE_AUTO_LOGIN = isDevAutoLogin();
         if (DEV_MODE_AUTO_LOGIN) {
             console.log('🔧 开发模式：已自动登录，跳过微信登录');
             wx.showToast({ title: '开发模式：已自动登录', icon: 'success' });
             setTimeout(() => {
-                wx.switchTab({ url: '/pkg_customer/pages/home/index' });
+                wx.reLaunch({ url: '/pkg_customer/pages/home/index' });
             }, 1000);
             return;
         }
@@ -145,9 +146,9 @@ Page({
                 icon: 'success'
             });
 
-            // 跳转到首页
+            // 跳转到首页（自定义 tabbar,须用 reLaunch;本项目无原生 tabBar,switchTab 真机必失败）
             setTimeout(() => {
-                wx.switchTab({
+                wx.reLaunch({
                     url: '/pkg_customer/pages/home/index'
                 });
             }, 1500);

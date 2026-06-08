@@ -1,5 +1,6 @@
 // app.js
 const { userStore } = require('./store/userStore');
+const { isDevAutoLogin } = require('./utils/devMode');
 
 App({
   globalData: {
@@ -13,7 +14,7 @@ App({
     // ========================================
     // 🔧 开发环境配置区 (Development Config)
     // ========================================
-    const DEV_MODE_AUTO_LOGIN = true;  // 是否启用自动登录（跳过登录页）
+    const DEV_MODE_AUTO_LOGIN = isDevAutoLogin();  // 仅开发/体验版自动登录,正式版关闭
     const DEV_USER_TYPE = 'B_END';     // ✅ 测试用户类型: 'B_END' | 'C_END'
     // ========================================
 
@@ -46,7 +47,7 @@ App({
           base_id: YABAHU_BASE_ID,
           hq_id: YABAHU_HQ_ID
         };
-        testRole = 'CONSUMER'; // C端角色，会跳转到 /pkg_customer/home/index
+        testRole = 'CONSUMER'; // C端角色，会跳转到 /pkg_customer/pages/home/index
       }
 
       // 核心：调用 userStore 动作，确保全网同步状态（包括 TabBar）
@@ -134,8 +135,8 @@ App({
    * 检查登录状态
    */
   checkLoginStatus() {
-    // 🔧 开发模式下跳过登录检查
-    const DEV_MODE_AUTO_LOGIN = true;
+    // 🔧 开发模式下跳过登录检查（仅开发/体验版）
+    const DEV_MODE_AUTO_LOGIN = isDevAutoLogin();
     if (DEV_MODE_AUTO_LOGIN) {
       console.log('🔧 开发模式：跳过登录状态检查');
       return;

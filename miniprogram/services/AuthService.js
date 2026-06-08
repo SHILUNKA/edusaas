@@ -11,7 +11,7 @@ const ROLE_HOME_MAP = {
   'BASE': '/pkg_base/pages/dashboard/index',   // 校区校长视角
   'BASE_FINANCE': '/pkg_finance/pages/dashboard/index', // 校区财务视角
   'BASE_TEACHER': '/pkg_teacher/pages/dashboard/index', // 老师/销售视角
-  'CONSUMER': '/pkg_customer/home/index' // C端视角
+  'CONSUMER': '/pkg_customer/pages/home/index' // C端视角
 };
 
 // 默认跳转页面（当角色无法识别时作为兜底）

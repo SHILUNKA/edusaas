@@ -3,7 +3,7 @@
  * 职责: 拦截所有请求，校验 JWT Token，做粗粒度角色门禁，并将用户信息注入到请求上下文中
  */
 use axum::{
-    extract::Request,
+    extract::{Request, State},
     http::{header, StatusCode},
     middleware::Next,
     response::Response,
@@ -11,6 +11,7 @@ use axum::{
 use jsonwebtoken::{decode, DecodingKey, Validation};
 use uuid::Uuid;
 use crate::models::{Claims, CONSUMER_ROLE};
+use crate::handlers::AppState;
 
 /// 受保护路由所需的角色族（端到端隔离层）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +49,7 @@ fn access_tier(path: &str) -> AccessTier {
 }
 
 pub async fn auth_middleware(
+    State(state): State<AppState>,
     mut req: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
@@ -92,7 +94,9 @@ pub async fn auth_middleware(
         }
     } else {
         // 3. 解析 Token
-        let secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| "secret".to_string());
+        // 密钥从 AppState 注入（启动期已 fail-fast 校验 JWT_SECRET 存在），
+        // 绝不在请求期重读 env、更不回退硬编码 "secret"——否则运行期 env 异常即可伪造任意 Claims。
+        let secret = &state.jwt_secret;
 
         // 如果你的 Token 没有设置 exp 过期时间，可以把 validate_exp 设为 false，但在生产环境建议开启
         let mut validation = Validation::default();

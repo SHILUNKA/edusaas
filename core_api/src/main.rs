@@ -125,7 +125,7 @@ async fn main() {
         .merge(handlers::customer_auth::routes())
         .merge(handlers::customer_schedule::routes())
         .merge(handlers::customer_honor::routes())
-        .route_layer(axum::middleware::from_fn(auth_middleware));
+        .route_layer(axum::middleware::from_fn_with_state(app_state.clone(), auth_middleware));
 
     let app = Router::new()
         .merge(public_routes)

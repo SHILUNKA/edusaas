@@ -413,6 +413,39 @@ pub struct FinanceDashboardQuery {
     pub end: Option<String>,
 }
 
+/// 构造财务总览的时间过滤子句。
+///
+/// 整数模式（year/quarter/month）的值已被 serde 解析为 i32，拼接进 SQL 不可注入；
+/// custom 模式的 start/end 是用户传入的字符串，必须走绑定参数（$2/$3），绝不可
+/// format! 拼接（此前 `created_at >= '{start}'` 为 SQL 注入点）。
+///
+/// 返回 (子句, 可选的 (start, end) 绑定值)。调用方的查询首参恒为 $1 = claims.hq_id，
+/// 因此 custom 的两个日期顺延为 $2/$3。
+fn build_time_condition(params: &FinanceDashboardQuery) -> (String, Option<(String, String)>) {
+    match params.mode.as_deref() {
+        Some("year") => {
+            let year = params.year.unwrap_or_else(|| chrono::Utc::now().year());
+            (format!("EXTRACT(YEAR FROM created_at) = {}", year), None)
+        },
+        Some("quarter") => {
+            let year = params.year.unwrap_or_else(|| chrono::Utc::now().year());
+            let quarter = params.quarter.unwrap_or(1);
+            (format!("EXTRACT(YEAR FROM created_at) = {} AND EXTRACT(QUARTER FROM created_at) = {}", year, quarter), None)
+        },
+        Some("month") => {
+            let year = params.year.unwrap_or_else(|| chrono::Utc::now().year());
+            let month = params.month.unwrap_or_else(|| chrono::Utc::now().month() as i32);
+            (format!("EXTRACT(YEAR FROM created_at) = {} AND EXTRACT(MONTH FROM created_at) = {}", year, month), None)
+        },
+        Some("custom") => {
+            let start = params.start.clone().unwrap_or_else(|| "2026-01-01".to_string());
+            let end = params.end.clone().unwrap_or_else(|| "2026-12-31".to_string());
+            ("created_at >= $2::date AND created_at < ($3::date + INTERVAL '1 day')".to_string(), Some((start, end)))
+        },
+        _ => ("created_at >= date_trunc('month', CURRENT_DATE)".to_string(), None),
+    }
+}
+
 pub async fn get_hq_finance_dashboard_handler(
     State(state): State<AppState>,
     claims: Claims,
@@ -422,28 +455,7 @@ pub async fn get_hq_finance_dashboard_handler(
         return Err(AppError::Forbidden("hq.admin or hq.finance required".to_string()));
     }
 
-    let time_condition = match params.mode.as_deref() {
-        Some("year") => {
-            let year = params.year.unwrap_or_else(|| chrono::Utc::now().year());
-            format!("EXTRACT(YEAR FROM created_at) = {}", year)
-        },
-        Some("quarter") => {
-            let year = params.year.unwrap_or_else(|| chrono::Utc::now().year());
-            let quarter = params.quarter.unwrap_or(1);
-            format!("EXTRACT(YEAR FROM created_at) = {} AND EXTRACT(QUARTER FROM created_at) = {}", year, quarter)
-        },
-        Some("month") => {
-            let year = params.year.unwrap_or_else(|| chrono::Utc::now().year());
-            let month = params.month.unwrap_or_else(|| chrono::Utc::now().month() as i32);
-            format!("EXTRACT(YEAR FROM created_at) = {} AND EXTRACT(MONTH FROM created_at) = {}", year, month)
-        },
-        Some("custom") => {
-            let start = params.start.as_deref().unwrap_or("2026-01-01");
-            let end = params.end.as_deref().unwrap_or("2026-12-31");
-            format!("created_at >= '{}' AND created_at < '{} 23:59:59'", start, end)
-        },
-        _ => "created_at >= date_trunc('month', CURRENT_DATE)".to_string(),
-    };
+    let (time_condition, custom_range) = build_time_condition(&params);
 
     let month_cash_in: i64 = sqlx::query_scalar::<_, i64>(
         "SELECT COALESCE(SUM(amount_cents), 0) FROM finance_payment_records WHERE transaction_type = 'INCOME' AND status = 'VERIFIED' AND created_at >= date_trunc('month', CURRENT_DATE)"
@@ -469,17 +481,21 @@ pub async fn get_hq_finance_dashboard_handler(
     let (asset_count, asset_value) = asset_stats.map(|r| (r.count.unwrap_or(0), r.total_value.unwrap_or(0))).unwrap_or((0, 0));
 
     let rankings = sqlx::query_as::<_, BaseRankingItem>(
-        "SELECT b.id as base_id, b.name as base_name, COALESCE(SUM(r.amount_cents), 0) as total_income FROM bases b LEFT JOIN finance_payment_records r ON b.id = r.base_id AND r.status = 'VERIFIED' GROUP BY b.id, b.name ORDER BY total_income DESC LIMIT 5"
+        "SELECT b.id as base_id, b.name as base_name, COALESCE(SUM(r.amount_cents), 0) as total_income FROM bases b LEFT JOIN finance_payment_records r ON b.id = r.base_id AND r.status = 'VERIFIED' WHERE b.hq_id = $1 GROUP BY b.id, b.name ORDER BY total_income DESC LIMIT 5"
     ).bind(claims.hq_id).fetch_all(&state.db_pool).await.unwrap_or_default();
 
     let rankings_with_margin = rankings.into_iter().map(|mut item| { item.profit_margin = 0.25; item }).collect();
 
     let query_str = format!(
-        "SELECT type as order_type, SUM(total_amount_cents) as total FROM orders WHERE status IN ('paid', 'completed') AND {} GROUP BY type ORDER BY 2 DESC",
+        "SELECT type as order_type, SUM(total_amount_cents) as total FROM orders WHERE hq_id = $1 AND status IN ('paid', 'completed') AND {} GROUP BY type ORDER BY 2 DESC",
         time_condition
     );
 
-    let income_rows = sqlx::query(&query_str).fetch_all(&state.db_pool).await.unwrap_or_default();
+    let mut income_query = sqlx::query(&query_str).bind(claims.hq_id);
+    if let Some((start, end)) = custom_range {
+        income_query = income_query.bind(start).bind(end);
+    }
+    let income_rows = income_query.fetch_all(&state.db_pool).await.unwrap_or_default();
 
     let total_income: i64 = income_rows.iter().map(|r| r.try_get::<i64, _>("total").unwrap_or(0)).sum();
 
@@ -639,4 +655,42 @@ pub fn routes() -> axum::Router<super::AppState> {
         .route("/api/v1/base/finance/dashboard_data", get(get_base_finance_dashboard_handler))
         .route("/api/v1/hq/finance/dashboard", get(get_hq_finance_dashboard_handler))
         .route("/api/v1/finance/prepay", post(create_prepay_handler))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn query(mode: Option<&str>, start: Option<&str>, end: Option<&str>) -> FinanceDashboardQuery {
+        FinanceDashboardQuery {
+            mode: mode.map(String::from),
+            year: None,
+            quarter: None,
+            month: None,
+            start: start.map(String::from),
+            end: end.map(String::from),
+        }
+    }
+
+    /// 回归(SQL 注入):custom 模式的 start/end 绝不能拼进子句字符串,
+    /// 必须以绑定参数 $2/$3 出现并通过 custom_range 返回。
+    #[test]
+    fn custom_mode_binds_dates_never_interpolates() {
+        let injection = "2026-01-01'; DROP TABLE orders;--";
+        let (clause, range) = build_time_condition(&query(Some("custom"), Some(injection), Some("2026-12-31")));
+
+        assert!(clause.contains("$2"), "start 必须是绑定参数");
+        assert!(clause.contains("$3"), "end 必须是绑定参数");
+        assert!(!clause.contains(injection), "用户输入绝不能出现在 SQL 子句中");
+        assert_eq!(range, Some((injection.to_string(), "2026-12-31".to_string())));
+    }
+
+    /// 非 custom 模式不产生绑定值(查询只需绑定 $1 = hq_id)。
+    #[test]
+    fn non_custom_modes_have_no_bind_values() {
+        for mode in [Some("year"), Some("quarter"), Some("month"), None] {
+            let (_, range) = build_time_condition(&query(mode, None, None));
+            assert!(range.is_none(), "mode={:?} 不应产生绑定值", mode);
+        }
+    }
 }

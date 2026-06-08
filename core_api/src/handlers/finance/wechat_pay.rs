@@ -18,6 +18,13 @@ struct OrderForPrepay {
     customer_id: Option<Uuid>,
 }
 
+#[derive(sqlx::FromRow)]
+struct OrderPayRow {
+    id: Uuid,
+    total_amount_cents: i32,
+    paid_amount_cents: i32,
+}
+
 pub async fn create_prepay_handler(
     State(state): State<AppState>,
     claims: Claims,
@@ -179,40 +186,91 @@ pub async fn wechat_payment_notify_handler(
         return Ok(FAIL_XML.to_string());
     }
 
-    let expected_cents: Option<i32> = sqlx::query_scalar(
-        "SELECT total_amount_cents - paid_amount_cents FROM orders WHERE order_no = $1"
-    )
-    .bind(&out_trade_no)
-    .fetch_optional(&state.db_pool).await.unwrap_or(None);
+    // 幂等 + 原子:整段入账放进单事务,对 order 行 SELECT ... FOR UPDATE 串行化,
+    // 防止微信重试导致 paid_amount_cents 重复累加。任一步出错回滚并返回 FAIL_XML
+    // (微信会重试,重试因下方 PENDING 门控而幂等)。
+    match apply_payment_notify(&state, &out_trade_no, &transaction_id, notified_fee).await {
+        Ok(true) => {
+            tracing::info!("WeChat Pay success: order={}, txn={}", out_trade_no, transaction_id);
+            Ok(OK_XML.to_string())
+        }
+        Ok(false) => {
+            // 订单不存在 / 金额不符:拒绝(语义与原行为一致)。
+            Ok(FAIL_XML.to_string())
+        }
+        Err(e) => {
+            tracing::error!("WeChat notify: apply payment failed for {}: {:?}", out_trade_no, e);
+            Ok(FAIL_XML.to_string())
+        }
+    }
+}
 
-    match expected_cents {
+/// 在单事务内幂等地入账一笔微信支付回调。
+/// 返回 Ok(true)=已确认(首次入账或重试均视为成功),Ok(false)=订单不存在/金额不符,
+/// Err=DB 错误(已回滚)。
+///
+/// 幂等机制:对 order 行 FOR UPDATE 加锁串行化并发重试;仅当存在 PENDING 支付记录时
+/// 才将其置 VERIFIED 并累加 paid_amount_cents——重试时记录已是 VERIFIED,命中 0 行,
+/// 直接当作已处理成功返回,绝不重复累加。
+async fn apply_payment_notify(
+    state: &AppState,
+    out_trade_no: &str,
+    transaction_id: &str,
+    notified_fee: i32,
+) -> AppResult<bool> {
+    let mut tx = state.db_pool.begin().await?;
+
+    let order = sqlx::query_as::<_, OrderPayRow>(
+        "SELECT id, total_amount_cents, paid_amount_cents FROM orders WHERE order_no = $1 FOR UPDATE",
+    )
+    .bind(out_trade_no)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let order = match order {
+        Some(o) => o,
         None => {
             tracing::warn!("WeChat notify: order not found: {}", out_trade_no);
-            return Ok(FAIL_XML.to_string());
+            return Ok(false);
         }
-        Some(expected) if expected != notified_fee => {
-            tracing::warn!("WeChat notify: amount mismatch for {}: expected={}, got={}", out_trade_no, expected, notified_fee);
-            return Ok(FAIL_XML.to_string());
-        }
-        _ => {}
-    }
+    };
 
-    let _ = sqlx::query(
+    // 认领唯一一条 PENDING 支付记录;命中 0 行 = 已被先前回调处理过(幂等成功)。
+    let claimed = sqlx::query(
         r#"
         UPDATE finance_payment_records
         SET status = 'VERIFIED', transaction_id = $1, notify_status = 'received'
-        WHERE prepay_id IN (
-            SELECT pr.prepay_id FROM finance_payment_records pr
-            JOIN orders o ON pr.order_id = o.id
-            WHERE o.order_no = $2
+        WHERE id = (
+            SELECT id FROM finance_payment_records
+            WHERE order_id = $2 AND status = 'PENDING'
+            ORDER BY created_at ASC
             LIMIT 1
         )
         "#,
     )
-    .bind(&transaction_id).bind(&out_trade_no)
-    .execute(&state.db_pool).await;
+    .bind(transaction_id)
+    .bind(order.id)
+    .execute(&mut *tx)
+    .await?;
 
-    let _ = sqlx::query(
+    if claimed.rows_affected() == 0 {
+        tracing::info!("WeChat notify: order {} already processed (idempotent)", out_trade_no);
+        tx.commit().await?;
+        return Ok(true);
+    }
+
+    // 首次入账才校验金额(此时 paid_amount_cents 仍为累加前的值)。
+    let expected = order.total_amount_cents - order.paid_amount_cents;
+    if expected != notified_fee {
+        tracing::warn!(
+            "WeChat notify: amount mismatch for {}: expected={}, got={}",
+            out_trade_no, expected, notified_fee
+        );
+        tx.rollback().await?; // 撤销上面的认领
+        return Ok(false);
+    }
+
+    let new_status = sqlx::query_scalar::<_, String>(
         r#"
         UPDATE orders
         SET paid_amount_cents = paid_amount_cents + $1,
@@ -220,14 +278,23 @@ pub async fn wechat_payment_notify_handler(
                 WHEN paid_amount_cents + $1 >= total_amount_cents THEN 'paid'::order_status
                 ELSE 'partial_paid'::order_status
             END
-        WHERE order_no = $2
+        WHERE id = $2
+        RETURNING status::TEXT
         "#,
     )
-    .bind(notified_fee).bind(&out_trade_no)
-    .execute(&state.db_pool).await;
+    .bind(notified_fee)
+    .bind(order.id)
+    .fetch_one(&mut *tx)
+    .await?;
 
-    tracing::info!("WeChat Pay success: order={}, txn={}", out_trade_no, transaction_id);
-    Ok(OK_XML.to_string())
+    // 付清才触发自动交付(会员/课时到账)。仍在同一事务内,且因 PENDING 门控只会
+    // 执行一次——微信重试在上方 claimed==0 已提前幂等返回,绝不重复交付。
+    if new_status == "paid" {
+        super::fulfill_order(&mut tx, order.id).await?;
+    }
+
+    tx.commit().await?;
+    Ok(true)
 }
 
 fn parse_xml_all_fields(xml: &str) -> std::collections::BTreeMap<String, String> {

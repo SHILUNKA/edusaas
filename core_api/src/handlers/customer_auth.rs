@@ -14,7 +14,7 @@ use chrono::{Utc, Duration};
 use jsonwebtoken::{encode, EncodingKey, Header};
 
 use super::{AppError, AppResult, AppState};
-use crate::models::Claims;
+use crate::models::{Claims, CONSUMER_ROLE};
 
 #[derive(Debug, Deserialize)]
 pub struct WechatLoginPayload {
@@ -136,7 +136,7 @@ pub async fn wechat_login_handler(
         sub: customer_row.id.to_string(),
         hq_id: customer_row.hq_id.unwrap_or(Uuid::nil()),
         base_id: None,
-        roles: vec!["customer".to_string()],
+        roles: vec![CONSUMER_ROLE.to_string()],
         exp: (Utc::now() + Duration::days(30)).timestamp() as usize,
         base_name: None,
         base_logo: None,

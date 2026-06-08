@@ -7,6 +7,10 @@ use axum::{
 };
 use crate::error::{AppError, AppResult};
 
+/// C 端家长/学员角色字符串。签发(customer_auth / dev_token)与中间件 RBAC 校验
+/// 必须共用此常量，避免大小写漂移导致真实用户被全量 403。
+pub const CONSUMER_ROLE: &str = "CONSUMER";
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Claims {
     pub sub: String,
@@ -26,6 +30,11 @@ impl Claims {
 
     pub fn is_base_admin(&self) -> bool {
         self.roles.contains(&"role.base.admin".to_string())
+    }
+
+    /// 是否为 C 端家长/学员（CONSUMER）。中间件 Consumer tier 门禁据此放行。
+    pub fn is_consumer(&self) -> bool {
+        self.roles.iter().any(|r| r == CONSUMER_ROLE)
     }
 
     /// 要求调用者是 HQ 管理员，否则返回 Forbidden。
@@ -69,6 +78,40 @@ where
             .get::<Claims>()
             .cloned()
             .ok_or(StatusCode::UNAUTHORIZED)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn claims_with_roles(roles: Vec<&str>) -> Claims {
+        Claims {
+            sub: "test".to_string(),
+            roles: roles.into_iter().map(String::from).collect(),
+            hq_id: Uuid::nil(),
+            base_id: None,
+            base_name: None,
+            base_logo: None,
+            full_name: String::new(),
+            exp: 0,
+        }
+    }
+
+    /// 回归:真实微信用户登录时 customer_auth 签发 `CONSUMER_ROLE`，
+    /// 必须能通过中间件 Consumer tier 的 is_consumer() 闸门。
+    /// 此前签发小写 "customer" 而中间件校验 "CONSUMER" 导致全量 403。
+    #[test]
+    fn issued_consumer_role_passes_consumer_gate() {
+        let claims = claims_with_roles(vec![CONSUMER_ROLE]);
+        assert!(claims.is_consumer());
+    }
+
+    /// B 端角色不得被误判为 Consumer。
+    #[test]
+    fn b_end_roles_are_not_consumer() {
+        assert!(!claims_with_roles(vec!["role.hq.admin"]).is_consumer());
+        assert!(!claims_with_roles(vec!["role.base.teacher"]).is_consumer());
     }
 }
 

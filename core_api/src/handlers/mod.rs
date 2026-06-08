@@ -61,6 +61,70 @@ pub mod workspace;
 pub mod equipment;
 
 // --- 共享辅助函数（供子模块通过 super:: 调用）---
+
+/// 校验某 participant 确属当前 C 端家长（claims.sub = customer_id）且同一 HQ。
+/// 所有按 participant_id 取数/写入的 C 端接口入口都必须先调用本助手，堵住 IDOR：
+/// 此前课表/荣誉/积分/报告仅按 hq_id 过滤，同体系内枚举 participant_id 即可
+/// 读取他人孩子隐私。不存在 / 非本人 / 跨 HQ 统一返回 Forbidden，避免枚举区分。
+pub async fn verify_participant_ownership(
+    pool: &PgPool,
+    claims: &crate::models::Claims,
+    participant_id: Uuid,
+) -> AppResult<()> {
+    let customer_id = Uuid::parse_str(&claims.sub)
+        .map_err(|_| AppError::BadRequest("invalid customer id".to_string()))?;
+
+    let owned = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM participants WHERE id = $1 AND customer_id = $2 AND hq_id = $3)",
+    )
+    .bind(participant_id)
+    .bind(customer_id)
+    .bind(claims.hq_id)
+    .fetch_one(pool)
+    .await?;
+
+    if owned {
+        Ok(())
+    } else {
+        tracing::warn!(
+            "IDOR blocked: customer {} tried to access participant {}",
+            claims.sub, participant_id
+        );
+        Err(AppError::Forbidden("无权访问该学员信息".to_string()))
+    }
+}
+
+/// 校验某 teacher 在当前操作者的租户作用域内：必须同一 hq_id；若操作者隶属
+/// 某基地（claims.base_id 存在），则该 teacher 也必须属于同一基地。HQ 管理员
+/// （base_id 为 None）可管理本 HQ 下任意基地的教师。
+/// 所有按 Path teacher_id 增删改教师配置（技能/排班）的接口入口都必须先调用，
+/// 堵住跨基地/跨 HQ 越权写。不在作用域/不存在统一返回 Forbidden。
+pub async fn verify_teacher_in_scope(
+    pool: &PgPool,
+    claims: &crate::models::Claims,
+    teacher_id: Uuid,
+) -> AppResult<()> {
+    let in_scope = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM teachers \
+         WHERE user_id = $1 AND hq_id = $2 AND ($3::uuid IS NULL OR base_id = $3))",
+    )
+    .bind(teacher_id)
+    .bind(claims.hq_id)
+    .bind(claims.base_id)
+    .fetch_one(pool)
+    .await?;
+
+    if in_scope {
+        Ok(())
+    } else {
+        tracing::warn!(
+            "cross-tenant teacher write blocked: actor {} hq={} base={:?} teacher={}",
+            claims.sub, claims.hq_id, claims.base_id, teacher_id
+        );
+        Err(AppError::Forbidden("无权操作该教师".to_string()))
+    }
+}
+
 pub async fn toggle_status_common(
     pool: &PgPool,
     table_name: &str,

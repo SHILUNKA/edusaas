@@ -113,24 +113,19 @@ class CustomerService {
 
     /**
      * C端购买课程套餐/会员（创建订单）
+     * 走 C 端专属接口 /customer/orders：base_id/hq_id 由后端从 customers 表反查，
+     * 金额由后端按 name_key 反查权威价格（前端传入的金额不被信任）。
      * @param {Object} params
-     * @param {string} params.name - 商品名称
-     * @param {number} params.total_amount - 金额（元）
-     * @param {string} params.description - 描述
+     * @param {string} params.name - 商品标识（会员卡 name_key）
+     * @param {string} params.description - 描述（仅展示用）
      */
     async createOrder(params) {
         return request({
-            url: '/finance/orders',
+            url: '/customer/orders',
             method: 'POST',
             data: {
-                type: 'b2c',
+                name: params.name,
                 description: params.description || params.name,
-                total_amount: params.total_amount,
-                items: [{
-                    name: params.name,
-                    quantity: 1,
-                    unit_price: params.total_amount,
-                }],
             }
         });
     }

@@ -270,7 +270,7 @@ async fn apply_payment_notify(
         return Ok(false);
     }
 
-    sqlx::query(
+    let new_status = sqlx::query_scalar::<_, String>(
         r#"
         UPDATE orders
         SET paid_amount_cents = paid_amount_cents + $1,
@@ -279,12 +279,19 @@ async fn apply_payment_notify(
                 ELSE 'partial_paid'::order_status
             END
         WHERE id = $2
+        RETURNING status::TEXT
         "#,
     )
     .bind(notified_fee)
     .bind(order.id)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await?;
+
+    // 付清才触发自动交付(会员/课时到账)。仍在同一事务内,且因 PENDING 门控只会
+    // 执行一次——微信重试在上方 claimed==0 已提前幂等返回,绝不重复交付。
+    if new_status == "paid" {
+        super::fulfill_order(&mut tx, order.id).await?;
+    }
 
     tx.commit().await?;
     Ok(true)

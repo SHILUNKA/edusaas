@@ -7,7 +7,7 @@ use axum::{
     extract::{State, Query},
     Json,
 };
-use serde::Serialize;
+use serde::{Serialize, Deserialize};
 use uuid::Uuid;
 use chrono::NaiveDate;
 
@@ -232,6 +232,88 @@ pub async fn get_customer_orders_handler(
     Ok(Json(orders))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CreateCustomerOrderPayload {
+    /// 商品标识:会员卡 name_key。后端据此反查权威价格,绝不信任前端金额。
+    pub name: String,
+    pub description: Option<String>,
+}
+
+/// C 端自助下单(立即购买会员卡)。
+/// 与 B 端 create_income_order 分离:C 端 JWT 的 base_id 恒为 None,
+/// 故 base_id/hq_id 一律从 customers 表反查;金额按 name_key 反查 membership_tiers
+/// 的权威价格,杜绝改包低价购卡。返回 {id, order_id} 两个字段以兼容前端契约。
+pub async fn create_customer_order_handler(
+    State(state): State<AppState>,
+    claims: Claims,
+    Json(payload): Json<CreateCustomerOrderPayload>,
+) -> AppResult<Json<serde_json::Value>> {
+    let customer_id = Uuid::parse_str(&claims.sub)
+        .map_err(|_| AppError::BadRequest("invalid customer id".to_string()))?;
+
+    // 1. 从 customers 表取权威 hq_id/base_id(C 端 JWT base_id 恒 None)。
+    let (hq_id, base_id) = sqlx::query_as::<_, (Option<Uuid>, Option<Uuid>)>(
+        "SELECT hq_id, base_id FROM customers WHERE id = $1",
+    )
+    .bind(customer_id)
+    .fetch_optional(&state.db_pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound("customer not found".to_string()))?;
+    let hq_id = hq_id.ok_or_else(|| AppError::BadRequest("customer has no hq".to_string()))?;
+    let base_id = base_id.ok_or_else(|| AppError::BadRequest("customer has no base".to_string()))?;
+
+    // 2. 按 name_key 反查权威价格(不信任前端传入的金额)。
+    let (tier_price_cents,) = sqlx::query_as::<_, (i32,)>(
+        "SELECT price_in_cents FROM membership_tiers \
+         WHERE name_key = $1 AND hq_id = $2 AND is_active = true LIMIT 1",
+    )
+    .bind(&payload.name)
+    .bind(hq_id)
+    .fetch_optional(&state.db_pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound("商品不存在或已下架".to_string()))?;
+
+    // 3. 生成全局唯一且 WeChat out_trade_no 兼容(≤32 位、字母数字)的订单号。
+    let order_no = format!(
+        "C{}{}",
+        chrono::Utc::now().format("%y%m%d%H%M%S"),
+        &Uuid::new_v4().simple().to_string()[..6]
+    );
+
+    let mut tx = state.db_pool.begin().await?;
+
+    let order_id = sqlx::query_scalar::<_, Uuid>(
+        r#"
+        INSERT INTO orders
+        (hq_id, base_id, order_no, type, total_amount_cents, customer_id, status, expected_attendees, invoice_status)
+        VALUES ($1, $2, $3, 'b2c'::order_type, $4, $5, 'pending', 0, 'unbilled')
+        RETURNING id
+        "#,
+    )
+    .bind(hq_id)
+    .bind(base_id)
+    .bind(&order_no)
+    .bind(tier_price_cents)
+    .bind(customer_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO order_items (order_id, name, quantity, unit_price_cents, total_price_cents) \
+         VALUES ($1, $2, 1, $3, $3)",
+    )
+    .bind(order_id)
+    .bind(&payload.name)
+    .bind(tier_price_cents)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+
+    let _ = payload.description; // 描述当前仅用于前端展示,订单不落库该字段
+    Ok(Json(serde_json::json!({ "id": order_id, "order_id": order_id })))
+}
+
 pub async fn get_customer_membership_tiers_handler(
     State(state): State<AppState>,
     claims: Claims,
@@ -389,7 +471,7 @@ pub fn routes() -> axum::Router<AppState> {
     axum::Router::new()
         .route("/api/v1/customers", post(create_customer_handler).get(get_customers_handler))
         .route("/api/v1/customer/profile", get(get_customer_profile_handler))
-        .route("/api/v1/customer/orders", get(get_customer_orders_handler))
+        .route("/api/v1/customer/orders", get(get_customer_orders_handler).post(create_customer_order_handler))
         .route("/api/v1/customer/membership-tiers", get(get_customer_membership_tiers_handler))
         .route("/api/v1/customer/notices", get(get_customer_notices_handler))
         .route("/api/v1/customer/report", get(get_customer_participant_report_handler))
